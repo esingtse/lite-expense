@@ -2,7 +2,7 @@
 
 一个本地优先、原生 Android 的记账 App，使用 Kotlin + Jetpack Compose 开发。账本默认只保存在手机，开启同步后可每天备份到自己的服务器。
 
-当前版本：**1.5.2**（`versionCode 30`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
+当前版本：**1.5.3**（`versionCode 31`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
 
 ## 功能
 
@@ -85,6 +85,25 @@ sync.token=你的同步令牌
 ```
 
 构建时会写入 `BuildConfig`，所以 APK 里会包含该 Token；只建议在自己的设备和家人之间分发安装包。
+
+### 发布签名
+
+release 构建从 `local.properties` 读取签名配置：
+
+```properties
+release.storeFile=keystore/jizhang-release.jks
+release.storePassword=你的密码
+release.keyAlias=jizhang
+release.keyPassword=你的密码
+```
+
+keystore 和密码都不提交仓库，请单独备份；丢失后无法覆盖升级已安装的版本。
+
+```bash
+gradlew.bat :app:assembleRelease
+```
+
+产物在 `app/build/outputs/apk/release/app-release.apk`。debug 包使用 Android 调试证书，部分系统会提示「开发者未认证」；正式签名包不会再被当作调试应用。
 
 构建产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 

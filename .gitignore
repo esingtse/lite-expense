@@ -12,6 +12,7 @@
 *.hprof
 /dist/
 /backups/
+/keystore/
 /web-prototype/node_modules/
 /web-prototype/dist/
 /sync-server/data/

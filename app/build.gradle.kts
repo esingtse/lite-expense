@@ -25,8 +25,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 每次发版必须递增 versionCode，并同步更新 versionName
-        versionCode = 30
-        versionName = "1.5.2"
+        versionCode = 31
+        versionName = "1.5.3"
         buildConfigField("String", "IFLYTEK_APP_ID", "\"${localValue("iflytek.appId")}\"")
         buildConfigField("String", "IFLYTEK_API_KEY", "\"${localValue("iflytek.apiKey")}\"")
         buildConfigField("String", "IFLYTEK_API_SECRET", "\"${localValue("iflytek.apiSecret")}\"")
@@ -34,8 +34,21 @@ android {
         buildConfigField("String", "SYNC_TOKEN", "\"${localValue("sync.token")}\"")
     }
 
+    signingConfigs {
+        create("release") {
+            val storePath = localProps.getProperty("release.storeFile").orEmpty()
+            if (storePath.isNotBlank()) {
+                storeFile = rootProject.file(storePath)
+                storePassword = localProps.getProperty("release.storePassword").orEmpty()
+                keyAlias = localProps.getProperty("release.keyAlias").orEmpty()
+                keyPassword = localProps.getProperty("release.keyPassword").orEmpty()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
