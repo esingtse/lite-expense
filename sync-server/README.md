@@ -8,7 +8,7 @@
 - 每天 App 在 22:00 自动上传一次，也可在「我的 → 立即同步」手动触发。
 - 每个 `设备/年份` 目录只保留最近 **7 份**（对应近七天）。
 - 所有写入先写临时文件再原子替换，避免半份 JSON。
-- 接口需要 Bearer Token；Token 在 `docker-compose.yml` 的 `SYNC_TOKEN` 里配置，App 端填同一个值。
+- 接口需要 Bearer Token；Token 在 `.env` 的 `SYNC_TOKEN` 里配置，App 端填同一个值。
 
 ## 目录结构
 
@@ -73,7 +73,7 @@ Content-Type: application/json
 
 ## 修改 Token
 
-1. 改 `docker-compose.yml` 里的 `SYNC_TOKEN`；
+1. 改 `.env` 里的 `SYNC_TOKEN`；
 2. `docker compose up -d`；
 3. App「我的 → 同步服务器设置」里填入同样的 Token。
 
