@@ -81,14 +81,6 @@ def _record_time(record: dict) -> int:
         return 0
 
 
-def _is_alive(deleted_at: int, updated_at: int) -> bool:
-    if not deleted_at:
-        return True
-    if updated_at <= 0:
-        return False
-    return deleted_at < updated_at
-
-
 def merge_family(existing: dict, incoming: dict) -> dict:
     records = {}
     for source in (existing.get("records"), incoming.get("records")):
@@ -120,7 +112,7 @@ def merge_family(existing: dict, incoming: dict) -> dict:
     kept = [
         record
         for record_id, record in records.items()
-        if _is_alive(deleted.get(record_id, 0), _record_time(record))
+        if deleted.get(record_id, 0) < _record_time(record)
     ]
     kept.sort(key=lambda item: (str(item.get("date", "")), _record_time(item)))
     return {"records": kept, "deleted": deleted}
@@ -145,93 +137,6 @@ def save_family(data: dict) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temp, FAMILY_FILE)
-
-
-CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
-
-
-def _merge_by_id(existing_items, incoming_items) -> dict:
-    items = {}
-    for source in (existing_items, incoming_items):
-        if not isinstance(source, list):
-            continue
-        for item in source:
-            if not isinstance(item, dict):
-                continue
-            item_id = str(item.get("id", ""))[:64]
-            if not item_id:
-                continue
-            current = items.get(item_id)
-            if current is None or _record_time(item) > _record_time(current):
-                items[item_id] = item
-    return items
-
-
-def _merge_deleted(existing_deleted, incoming_deleted) -> dict:
-    deleted = {}
-    for source in (existing_deleted, incoming_deleted):
-        if not isinstance(source, dict):
-            continue
-        for item_id, value in source.items():
-            item_id = str(item_id)[:64]
-            try:
-                stamp = int(value)
-            except (TypeError, ValueError):
-                continue
-            if item_id and stamp > deleted.get(item_id, 0):
-                deleted[item_id] = stamp
-    return deleted
-
-
-def merge_config(existing: dict, incoming: dict) -> dict:
-    rules = _merge_by_id(existing.get("rules"), incoming.get("rules"))
-    rules_deleted = _merge_deleted(existing.get("rulesDeleted"), incoming.get("rulesDeleted"))
-    categories = _merge_by_id(existing.get("categories"), incoming.get("categories"))
-    categories_deleted = _merge_deleted(
-        existing.get("categoriesDeleted"), incoming.get("categoriesDeleted")
-    )
-
-    kept_rules = [
-        rule
-        for rule_id, rule in rules.items()
-        if _is_alive(rules_deleted.get(rule_id, 0), _record_time(rule))
-    ]
-    kept_rules.sort(key=lambda item: (str(item.get("startDate", "")), str(item.get("id", ""))))
-
-    kept_categories = [
-        category
-        for category_id, category in categories.items()
-        if _is_alive(categories_deleted.get(category_id, 0), _record_time(category))
-    ]
-    kept_categories.sort(key=lambda item: (_record_time(item), str(item.get("id", ""))))
-
-    return {
-        "rules": kept_rules,
-        "rulesDeleted": rules_deleted,
-        "categories": kept_categories,
-        "categoriesDeleted": categories_deleted,
-    }
-
-
-def load_config() -> dict:
-    try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        if isinstance(data, dict):
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"rules": [], "rulesDeleted": {}, "categories": [], "categoriesDeleted": {}}
-
-
-def save_config(data: dict) -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    temp = CONFIG_FILE + ".tmp"
-    with open(temp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, indent=2)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temp, CONFIG_FILE)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -278,8 +183,6 @@ class Handler(BaseHTTPRequestHandler):
                 "<h1>轻记账同步服务</h1>"
                 f"<p>运行中 · 保留最近 <b>{KEEP_FILES}</b> 份 · 数据目录 <code>{DATA_DIR}</code></p>"
                 f"<p>家庭账本：<b>{len(load_family().get('records', []))}</b> 笔（跨设备合并）</p>"
-                f"<p>用户配置：定时规则 <b>{len(load_config().get('rules', []))}</b> 条 · "
-                f"自定义分类 <b>{len(load_config().get('categories', []))}</b> 个（跨设备合并）</p>"
                 "<p>接口：<code>POST /api/sync</code>（需要 Bearer 令牌）</p>"
                 f"{''.join(rows) or '<p>还没有任何设备同步过。</p>'}"
             )
@@ -301,26 +204,11 @@ class Handler(BaseHTTPRequestHandler):
                     "deleted": family.get("deleted", {}),
                 },
             )
-        if path == "/api/config":
-            if not self._authorized():
-                return self._json(401, {"ok": False, "error": "invalid token"})
-            with LOCK:
-                config = load_config()
-            return self._json(
-                200,
-                {
-                    "ok": True,
-                    "rules": config.get("rules", []),
-                    "rulesDeleted": config.get("rulesDeleted", {}),
-                    "categories": config.get("categories", []),
-                    "categoriesDeleted": config.get("categoriesDeleted", {}),
-                },
-            )
         return self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/sync", "/api/family", "/api/config"):
+        if path not in ("/api/sync", "/api/family"):
             return self._json(404, {"ok": False, "error": "not found"})
         if not self._authorized():
             return self._json(401, {"ok": False, "error": "invalid token"})
@@ -356,40 +244,6 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "records": merged["records"],
                     "deleted": merged["deleted"],
-                    "receivedAt": iso_now(),
-                },
-            )
-
-        if path == "/api/config":
-            incoming = {
-                "rules": payload.get("rules", []),
-                "rulesDeleted": payload.get("rulesDeleted", {}),
-                "categories": payload.get("categories", []),
-                "categoriesDeleted": payload.get("categoriesDeleted", {}),
-            }
-            if (
-                not isinstance(incoming["rules"], list)
-                or not isinstance(incoming["categories"], list)
-                or not isinstance(incoming["rulesDeleted"], dict)
-                or not isinstance(incoming["categoriesDeleted"], dict)
-            ):
-                return self._json(400, {"ok": False, "error": "invalid config payload"})
-            with LOCK:
-                merged = merge_config(load_config(), incoming)
-                save_config(merged)
-            print(
-                f"[{iso_now()}] config synced ({len(merged['rules'])} rules, "
-                f"{len(merged['categories'])} categories)",
-                flush=True,
-            )
-            return self._json(
-                200,
-                {
-                    "ok": True,
-                    "rules": merged["rules"],
-                    "rulesDeleted": merged["rulesDeleted"],
-                    "categories": merged["categories"],
-                    "categoriesDeleted": merged["categoriesDeleted"],
                     "receivedAt": iso_now(),
                 },
             )

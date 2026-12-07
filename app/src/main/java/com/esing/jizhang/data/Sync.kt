@@ -178,58 +178,12 @@ object SyncClient {
                 "家庭账本同步失败：${error.message ?: "网络异常"}"
             }
 
-            val configMessage = runCatching {
-                val configUrl = config.serverUrl.trimEnd('/') + "/api/config"
-                val configRequest = Request.Builder()
-                    .url(configUrl)
-                    .header("Authorization", "Bearer ${config.token}")
-                    .header("X-Device-Id", config.deviceId)
-                    .post(
-                        ConfigSyncCodec.encode(
-                            rules = state.rules,
-                            rulesDeleted = state.rulesDeleted,
-                            categories = state.categories,
-                            categoriesDeleted = state.categoriesDeleted
-                        ).toString().toRequestBody(jsonType)
-                    )
-                    .build()
-                http.newCall(configRequest).execute().use { response ->
-                    val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) error("HTTP ${response.code}")
-                    val remote = ConfigSyncCodec.decode(JSONObject(body))
-                    val latest = storage.load()
-                    val merged = ConfigMerge.merge(
-                        localRules = latest.rules,
-                        localRulesDeleted = latest.rulesDeleted,
-                        remoteRules = remote.rules,
-                        remoteRulesDeleted = remote.rulesDeleted,
-                        localCategories = latest.categories,
-                        localCategoriesDeleted = latest.categoriesDeleted,
-                        remoteCategories = remote.categories,
-                        remoteCategoriesDeleted = remote.categoriesDeleted
-                    )
-                    storage.save(
-                        latest.copy(
-                            rules = merged.rules,
-                            rulesDeleted = merged.rulesDeleted,
-                            categories = latest.categories.filter { !it.custom } + merged.categories,
-                            categoriesDeleted = merged.categoriesDeleted
-                        )
-                    )
-                    "配置已同步：定时 ${merged.rules.size} 条 · 自定义分类 ${merged.categories.size} 个"
-                }
-            }.getOrElse { error ->
-                "配置同步失败：${error.message ?: "网络异常"}"
-            }
-
             SyncResult(
                 true,
                 buildString {
                     append(if (saved.isNotBlank()) "已同步到 $saved" else "同步成功")
                     append(" · ")
                     append(familyMessage)
-                    append(" · ")
-                    append(configMessage)
                 }
             )
         }.getOrElse { error ->
