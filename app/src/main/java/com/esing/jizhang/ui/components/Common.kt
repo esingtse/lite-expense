@@ -386,6 +386,60 @@ fun CategoryEditorDialog(
     )
 }
 
+@Composable
+fun EmojiPickerDialog(
+    title: String,
+    current: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    var selected by remember { mutableStateOf(current) }
+    val palette = AppTheme.colors
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(7),
+                modifier = Modifier.height(158.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(Defaults.emojis) { item ->
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (item == selected) palette.brandSoft else Color.Transparent)
+                            .border(
+                                width = if (item == selected) 1.5.dp else 0.dp,
+                                color = if (item == selected) palette.brand else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { selected = item },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(item, fontSize = 20.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSelect(selected)
+                onDismiss()
+            }) {
+                Text("保存", color = palette.brand)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = palette.muted) }
+        },
+        containerColor = Color.White
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RecordRow(

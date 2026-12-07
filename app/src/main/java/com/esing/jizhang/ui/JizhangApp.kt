@@ -241,6 +241,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onThemeChange = viewModel::setTheme,
                             onAddCategory = viewModel::addCategory,
                             onDeleteCategory = viewModel::deleteCategory,
+                            onChangeCategoryEmoji = viewModel::updateCategoryEmoji,
                             onOpenRuleEditor = { route = Route.RuleEditor(it) },
                             onToggleRule = viewModel::toggleRule,
                             onDeleteRule = viewModel::deleteRule,

@@ -43,16 +43,14 @@ import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Close
@@ -105,6 +103,7 @@ import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.CategoryAvatar
 import com.esing.jizhang.ui.components.CategoryEditorDialog
 import com.esing.jizhang.ui.components.ConfirmDialog
+import com.esing.jizhang.ui.components.EmojiPickerDialog
 import com.esing.jizhang.ui.components.PhoneBindingDialog
 import com.esing.jizhang.ui.components.SectionHeader
 import com.esing.jizhang.ui.components.SegmentedControl
@@ -131,6 +130,7 @@ fun SettingsScreen(
     onThemeChange: (ThemeKey) -> Unit,
     onAddCategory: (name: String, emoji: String, type: TxType) -> Category?,
     onDeleteCategory: (categoryId: String) -> Unit,
+    onChangeCategoryEmoji: (categoryId: String, emoji: String) -> Unit,
     onOpenRuleEditor: (RecurringRule?) -> Unit,
     onToggleRule: (ruleId: String, enabled: Boolean) -> Unit,
     onDeleteRule: (ruleId: String) -> Unit,
@@ -160,6 +160,7 @@ fun SettingsScreen(
     var categoryType by remember { mutableStateOf(TxType.EXPENSE) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var pendingDeleteCategory by remember { mutableStateOf<Category?>(null) }
+    var emojiTarget by remember { mutableStateOf<Category?>(null) }
     var pendingDeleteRule by remember { mutableStateOf<RecurringRule?>(null) }
     var showDemoConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -400,7 +401,8 @@ fun SettingsScreen(
                 key(categoryType) {
                     CategoryManagementPager(
                         categories = themeCategories,
-                        onDelete = { pendingDeleteCategory = it }
+                        onDelete = { pendingDeleteCategory = it },
+                        onChangeEmoji = { emojiTarget = it }
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -508,24 +510,9 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(start = 22.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.brandSoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.NotificationsActive,
-                            contentDescription = null,
-                            tint = palette.brand,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("自动记账", style = MaterialTheme.typography.titleSmall, color = palette.ink)
                         Spacer(Modifier.height(2.dp))
@@ -768,49 +755,6 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "phone") {
-            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                SectionHeader("手机号码")
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "用于设备识别和备份恢复",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.muted
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            phone?.let { UserIdentity.masked(it) } ?: "未绑定",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.ink
-                        )
-                        Text(
-                            "卸载重装后输入同一号码可取回备份",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted
-                        )
-                    }
-                    TextButton(onClick = { showPhoneDialog = true }) {
-                        Text(
-                            if (phone == null) "绑定" else "更换",
-                            color = palette.brand
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = { showRestoreConfirm = true },
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Text("从服务器恢复最新备份", color = palette.brand)
-                }
-            }
-        }
-
         item(key = "sync") {
             SoftCard(
                 modifier = Modifier.padding(horizontal = 18.dp),
@@ -819,24 +763,9 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(start = 22.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.brandSoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.CloudSync,
-                            contentDescription = null,
-                            tint = palette.brand,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("每日自动同步", style = MaterialTheme.typography.titleSmall, color = palette.ink)
                         Spacer(Modifier.height(2.dp))
@@ -852,7 +781,33 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "手机号：${phone?.let { UserIdentity.masked(it) } ?: "未绑定"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.ink
+                        )
+                        Text(
+                            "重装后输入同一号码可取回备份",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted
+                        )
+                    }
+                    TextButton(onClick = { showPhoneDialog = true }) {
+                        Text(
+                            if (phone == null) "绑定" else "更换",
+                            color = palette.brand
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
                 Text(
                     "服务器：${syncConfig.serverUrl.ifBlank { "未设置" }}",
                     style = MaterialTheme.typography.labelSmall,
@@ -862,7 +817,7 @@ fun SettingsScreen(
                 if (syncConfig.enabled) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "设备：${syncConfig.deviceName} · ID ${syncConfig.deviceId.take(8)}",
+                        "设备：${syncConfig.deviceName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.muted,
                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -883,13 +838,19 @@ fun SettingsScreen(
                     }
                 )
                 DataRow(
+                    icon = Icons.Filled.Restore,
+                    title = "从服务器恢复",
+                    subtitle = "用该手机号的最新备份覆盖本机",
+                    onClick = { showRestoreConfirm = true }
+                )
+                DataRow(
                     icon = Icons.Filled.Settings,
                     title = "同步服务器设置",
                     subtitle = "修改地址与访问令牌",
                     onClick = { showSyncDialog = true }
                 )
                 Text(
-                    "每次同步上传完整账本快照，服务端按设备、年份归档，仅保留最近 7 份。",
+                    "每次同步上传完整账本快照，服务端按手机号、年份归档，仅保留最近 7 份。",
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.muted,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -902,7 +863,9 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 18.dp),
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
-                SectionHeader("数据管理")
+                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    SectionHeader("数据管理")
+                }
                 Spacer(Modifier.height(6.dp))
                 DataRow(
                     icon = Icons.Filled.FileDownload,
@@ -945,14 +908,10 @@ fun SettingsScreen(
 
         item(key = "about") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.Info,
-                        contentDescription = null,
-                        tint = palette.muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("关于轻记账", style = MaterialTheme.typography.titleSmall, color = palette.ink)
                     Spacer(Modifier.weight(1f))
                     Text("v$versionName", style = MaterialTheme.typography.labelSmall, color = palette.muted)
@@ -1115,6 +1074,15 @@ fun SettingsScreen(
         )
     }
 
+    emojiTarget?.let { category ->
+        EmojiPickerDialog(
+            title = "更换「${category.name}」图标",
+            current = category.emoji,
+            onDismiss = { emojiTarget = null },
+            onSelect = { emoji -> onChangeCategoryEmoji(category.id, emoji) }
+        )
+    }
+
     if (showRestoreConfirm) {
         ConfirmDialog(
             title = "从服务器恢复？",
@@ -1171,7 +1139,8 @@ private fun syncStatusText(status: SyncStatus): String {
 @Composable
 private fun CategoryManagementPager(
     categories: List<Category>,
-    onDelete: (Category) -> Unit
+    onDelete: (Category) -> Unit,
+    onChangeEmoji: (Category) -> Unit
 ) {
     val palette = AppTheme.colors
     val pages = remember(categories) {
@@ -1216,7 +1185,8 @@ private fun CategoryManagementPager(
                                 if (category != null) {
                                     CategoryChip(
                                         category = category,
-                                        onDelete = { onDelete(category) }
+                                        onDelete = { onDelete(category) },
+                                        onClick = { onChangeEmoji(category) }
                                     )
                                 }
                             }
@@ -1250,11 +1220,15 @@ private fun CategoryManagementPager(
 @Composable
 private fun CategoryChip(
     category: Category,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onClick: () -> Unit
 ) {
     val palette = AppTheme.colors
     Box(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(enabled = category.custom, onClick = onClick)
     ) {
         Box(
             modifier = Modifier

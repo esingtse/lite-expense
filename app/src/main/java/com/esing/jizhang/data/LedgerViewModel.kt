@@ -299,6 +299,20 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         return category
     }
 
+    fun updateCategoryEmoji(categoryId: String, emoji: String) {
+        val state = _state.value
+        val category = state.categories.firstOrNull { it.id == categoryId } ?: return
+        if (!category.custom) return
+        commit(
+            state.copy(
+                categories = state.categories.map {
+                    if (it.id == categoryId) it.copy(emoji = emoji.take(8)) else it
+                }
+            ),
+            "已更换分类图标"
+        )
+    }
+
     fun deleteCategory(categoryId: String) {
         val category = _state.value.categories.firstOrNull { it.id == categoryId } ?: return
         if (!category.custom) {
