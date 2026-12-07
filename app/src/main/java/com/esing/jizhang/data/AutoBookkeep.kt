@@ -1,0 +1,437 @@
+package com.esing.jizhang.data
+
+import android.app.Notification
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.provider.Telephony
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.telephony.SmsMessage
+import android.util.Log
+import kotlinx.coroutines.flow.asSharedFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+import java.util.UUID
+import com.esing.jizhang.util.roundMoney
+
+/** 自动记账支持的来源渠道。 */
+enum class AutoChannel(
+    val label: String,
+    val shortLabel: String,
+    val notificationPackage: String?
+) {
+    ALIPAY("支付宝", "支付宝", "com.eg.android.AlipayGphone"),
+    WECHAT("微信", "微信", "com.tencent.mm"),
+    MEITUAN("美团", "美团", "com.sankuai.meituan"),
+    TAOBAO("淘宝", "淘宝", "com.taobao.taobao"),
+    DOUYIN("抖音", "抖音", "com.ss.android.ugc.aweme"),
+    KUAISHOU("快手", "快手", "com.smile.gifmaker"),
+    BANK_SMS("银行短信", "银行短信", null);
+
+    companion object {
+        fun forPackage(packageName: String?): AutoChannel? =
+            entries.firstOrNull {
+                it.notificationPackage != null && it.notificationPackage == packageName
+            }
+    }
+}
+
+/** 从支付通知或银行短信中解析出的一笔收支。 */
+data class ParsedPayment(
+    val type: TxType,
+    val amount: Double,
+    val categoryId: String,
+    val note: String,
+    val channel: AutoChannel
+)
+
+/**
+ * 解析支付宝、微信、美团、淘宝、抖音、快手的支付成功通知。
+ * 第三方 App 无法读取这些应用的账单，只能监听系统通知，解析保持保守。
+ */
+object PaymentNotificationParser {
+    private val amountPatterns = listOf(
+        Regex("""(?:¥|￥)\s*([0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""([0-9]+(?:\.[0-9]{1,2})?)\s*元"""),
+        Regex("""(?:实付|支付|付款|金额)[：:]?\s*(?:¥|￥)?\s*([0-9]+(?:\.[0-9]{1,2})?)""")
+    )
+
+    private val incomeWords = listOf("收款", "到账", "收入", "退款", "转入", "收到")
+    private val expenseWords = listOf("付款", "支付", "支出", "消费", "扣款", "转出", "转账", "还款", "缴费")
+    private val paymentHints = listOf("支付成功", "付款成功", "已支付", "实付", "订单支付", "支付了")
+    private val verifyWords = listOf("验证码", "动态码", "校验码")
+
+    fun parse(channel: AutoChannel, rawText: String): ParsedPayment? {
+        if (channel == AutoChannel.BANK_SMS) return null
+        val text = rawText.replace('\u00A0', ' ').trim()
+        if (text.isBlank()) return null
+        if (verifyWords.any(text::contains)) return null
+        if (!channelHint(channel, text)) return null
+
+        val amount = amountPatterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(text)?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull()
+        } ?: return null
+        if (amount <= 0 || amount > 1_000_000) return null
+
+        val normalized = when (channel) {
+            AutoChannel.ALIPAY -> text.replace("支付宝", "").replace("Alipay", "")
+            AutoChannel.WECHAT -> text.replace("微信支付", " ").replace("微信", " ")
+            AutoChannel.MEITUAN -> text.replace("美团", " ")
+            AutoChannel.TAOBAO -> text.replace("淘宝", " ").replace("天猫", " ")
+            AutoChannel.DOUYIN -> text.replace("抖音", " ")
+            AutoChannel.KUAISHOU -> text.replace("快手", " ")
+            AutoChannel.BANK_SMS -> text
+        }.trim()
+
+        val income = incomeWords.any(normalized::contains)
+        val expense = expenseWords.any(normalized::contains)
+        val type = when {
+            income && !expense -> TxType.INCOME
+            expense && !income -> TxType.EXPENSE
+            income && expense -> if (
+                normalized.contains("退款") ||
+                normalized.contains("收款") ||
+                normalized.contains("到账") ||
+                normalized.contains("收到") ||
+                normalized.contains("转入")
+            ) TxType.INCOME else TxType.EXPENSE
+            else -> if (channel != AutoChannel.ALIPAY) TxType.EXPENSE else return null
+        }
+
+        return ParsedPayment(
+            type = type,
+            amount = roundMoney(amount),
+            categoryId = guessCategory(type, text),
+            note = buildNote(text),
+            channel = channel
+        )
+    }
+
+    private fun channelHint(channel: AutoChannel, text: String): Boolean = when (channel) {
+        AutoChannel.ALIPAY -> true
+        AutoChannel.WECHAT -> listOf(
+            "微信支付", "支付凭证", "付款成功", "支付成功", "收款到账", "已支付", "转账到账"
+        ).any(text::contains)
+        AutoChannel.MEITUAN,
+        AutoChannel.TAOBAO,
+        AutoChannel.DOUYIN,
+        AutoChannel.KUAISHOU -> paymentHints.any(text::contains)
+        AutoChannel.BANK_SMS -> false
+    }
+
+    private fun buildNote(text: String): String {
+        val merchant = Regex("""向(.+?)(?:付款|转账)""").find(text)?.groupValues?.getOrNull(1)
+            ?: Regex("""在(.+?)(?:消费|支付)""").find(text)?.groupValues?.getOrNull(1)
+        val cleaned = text
+            .replace("支付宝", "")
+            .replace("微信支付", "")
+            .replace("微信", "")
+            .replace("美团", "")
+            .replace("淘宝", "")
+            .replace("天猫", "")
+            .replace("抖音", "")
+            .replace("快手", "")
+            .trim()
+        return (merchant?.trim()?.take(20) ?: cleaned.ifBlank { text }).take(40)
+    }
+
+    /** 按通知里的商户关键词猜默认分类，猜不到就用「其他」。 */
+    private fun guessCategory(type: TxType, text: String): String {
+        if (type == TxType.INCOME) {
+            return when {
+                text.contains("工资") -> "income-salary"
+                text.contains("奖金") || text.contains("红包") -> "income-bonus"
+                text.contains("理财") || text.contains("基金") -> "income-invest"
+                text.contains("副业") -> "income-side"
+                else -> "income-other"
+            }
+        }
+        val rules = listOf(
+            "expense-food" to listOf(
+                "餐", "饭", "外卖", "美团", "饿了么", "咖啡", "奶茶", "星巴克",
+                "麦当劳", "肯德基", "烧烤", "火锅"
+            ),
+            "expense-shopping" to listOf(
+                "淘宝", "天猫", "京东", "拼多多", "抖音", "快手", "超市", "商城",
+                "购物", "便利店", "旗舰店"
+            ),
+            "expense-transport" to listOf(
+                "打车", "滴滴", "地铁", "公交", "高铁", "火车", "机票", "加油", "停车"
+            ),
+            "expense-telecom" to listOf("话费", "流量", "联通", "移动", "电信", "宽带"),
+            "expense-home" to listOf("房租", "物业", "水费", "电费", "燃气"),
+            "expense-sport" to listOf("健身", "运动", "游泳"),
+            "expense-travel" to listOf("酒店", "民宿", "旅行", "景区", "机票")
+        )
+        rules.forEach { (id, words) ->
+            if (words.any(text::contains)) return id
+        }
+        return "expense-other"
+    }
+
+    /** 解析通知里的标题和正文，返回可用于解析的原文。 */
+    fun extractText(notification: Notification): String {
+        val extras = notification.extras ?: return ""
+        val parts = listOf(
+            extras.getCharSequence(Notification.EXTRA_TITLE),
+            extras.getCharSequence(Notification.EXTRA_TEXT),
+            extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
+            extras.getCharSequence(Notification.EXTRA_SUB_TEXT),
+            extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)
+        ).mapNotNull { it?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct()
+        return parts.joinToString(" ")
+    }
+}
+
+/** 解析银行交易短信。只保留金额、方向和卡尾号，不保存短信全文。 */
+object BankSmsParser {
+    private val amountPatterns = listOf(
+        Regex(
+            """(?:消费|支出|收入|入账|转入|转出|付款|收款|转账)[^0-9]{0,12}(?:人民币|RMB|CNY|¥|￥)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        ),
+        Regex("""(?:人民币|RMB|CNY|¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""),
+        Regex("""([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元"""),
+        Regex(
+            """(?:金额|交易金额|消费金额|支出金额|入账金额)[：:]?\s*(?:人民币|¥|￥)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        )
+    )
+
+    private val bankHints = listOf("银行", "信用卡", "储蓄卡", "借记卡", "账户", "尾号", "卡号", "交易")
+    private val rejectWords = listOf(
+        "验证码", "动态码", "校验码", "登录", "激活", "账单已出",
+        "最低还款", "可用额度", "积分", "优惠", "活动", "抽奖", "分期",
+        "返现", "立减", "折扣", "促销", "满减"
+    )
+    private val incomeWords = listOf("收入", "存入", "转入", "入账", "到账", "退款", "工资", "奖金", "分红", "利息")
+    private val expenseWords = listOf(
+        "消费", "支出", "取现", "转出", "转账", "扣款", "付款", "支付", "还款", "缴费", "交易"
+    )
+
+    fun parse(rawText: String): ParsedPayment? {
+        val text = rawText.replace('\u00A0', ' ').trim()
+        if (text.isBlank()) return null
+        if (rejectWords.any(text::contains)) return null
+        if (!bankHints.any(text::contains)) return null
+
+        val amount = amountPatterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(text)?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull()
+        } ?: return null
+        if (amount <= 0 || amount > 10_000_000) return null
+
+        val income = incomeWords.any(text::contains)
+        val expense = expenseWords.any(text::contains)
+        val type = when {
+            income && !expense -> TxType.INCOME
+            expense && !income -> TxType.EXPENSE
+            income && expense -> if (
+                text.contains("退款") || text.contains("入账") ||
+                text.contains("收入") || text.contains("存入") || text.contains("到账")
+            ) TxType.INCOME else TxType.EXPENSE
+            else -> return null
+        }
+
+        val tail = Regex("""尾号\s*(\d{4})""").find(text)?.groupValues?.getOrNull(1)
+        val note = if (tail != null) "银行短信 · 尾号$tail" else "银行短信"
+        return ParsedPayment(
+            type = type,
+            amount = roundMoney(amount),
+            categoryId = if (type == TxType.INCOME) "income-other" else "expense-other",
+            note = note,
+            channel = AutoChannel.BANK_SMS
+        )
+    }
+}
+
+/** 自动记账开关、渠道开关与近期去重指纹，持久化在 SharedPreferences。 */
+object AutoBookkeepPrefs {
+    private const val PREFS = "auto_bookkeep"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_RECENT = "recent"
+    private const val KEY_CHANNEL_PREFIX = "channel_"
+    private const val DEDUPE_WINDOW_MS = 120_000L
+
+    fun isEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun isChannelEnabled(context: Context, channel: AutoChannel): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CHANNEL_PREFIX + channel.name, channel != AutoChannel.BANK_SMS)
+
+    fun setChannelEnabled(context: Context, channel: AutoChannel, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_CHANNEL_PREFIX + channel.name, enabled).apply()
+    }
+
+    fun enabledChannels(context: Context): Set<AutoChannel> =
+        AutoChannel.entries.filter { isChannelEnabled(context, it) }.toSet()
+
+    /**
+     * 同一笔交易可能同时产生 App 通知和银行短信，因此同时用「来源指纹」和
+     * 「金额指纹」去重；任一指纹在 2 分钟内出现过就跳过。
+     */
+    @Synchronized
+    fun shouldSkip(context: Context, fingerprints: List<String>): Boolean {
+        val keys = fingerprints.distinct().filter { it.isNotBlank() }
+        if (keys.isEmpty()) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val recent = runCatching { JSONArray(prefs.getString(KEY_RECENT, "[]")) }.getOrDefault(JSONArray())
+        val kept = JSONArray()
+        var duplicate = false
+        for (i in 0 until recent.length()) {
+            val item = recent.optJSONObject(i) ?: continue
+            val ts = item.optLong("ts")
+            if (now - ts > 24 * 60 * 60 * 1000L) continue
+            if (keys.contains(item.optString("fp")) && now - ts <= DEDUPE_WINDOW_MS) {
+                duplicate = true
+            }
+            kept.put(item)
+        }
+        if (!duplicate) {
+            keys.forEach { key ->
+                kept.put(JSONObject().put("fp", key).put("ts", now))
+            }
+        }
+        prefs.edit().putString(KEY_RECENT, kept.toString()).apply()
+        return duplicate
+    }
+}
+
+/** App 在前台时立即收到自动记账事件，不必等下次打开页面。 */
+object AutoBookkeepBus {
+    private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val events: kotlinx.coroutines.flow.SharedFlow<Unit> = _events.asSharedFlow()
+
+    fun notifyChanged() {
+        _events.tryEmit(Unit)
+    }
+}
+
+/** 自动记账写入的待合并记录，App 打开时再并入 ledger.json。 */
+class AutoPendingStore(context: Context) {
+    private val file = File(context.filesDir, "auto_pending.json")
+
+    @Synchronized
+    fun pending(): List<LedgerRecord> {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val array = JSONArray(file.readText())
+            val result = mutableListOf<LedgerRecord>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val date = runCatching { LocalDate.parse(obj.getString("date")) }.getOrNull() ?: continue
+                result += LedgerRecord(
+                    id = obj.getString("id"),
+                    type = if (obj.optString("type") == TxType.INCOME.name) TxType.INCOME else TxType.EXPENSE,
+                    amount = obj.optDouble("amount", 0.0),
+                    categoryId = obj.optString("categoryId"),
+                    note = obj.optString("note"),
+                    date = date,
+                    createdAt = obj.optLong("createdAt", 0L)
+                )
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun append(record: LedgerRecord) {
+        val current = pending().toMutableList()
+        current += record
+        save(current)
+    }
+
+    @Synchronized
+    fun clear() {
+        runCatching { file.delete() }
+    }
+
+    @Synchronized
+    fun save(records: List<LedgerRecord>) {
+        val array = JSONArray()
+        records.forEach { record ->
+            array.put(JSONObject().apply {
+                put("id", record.id)
+                put("type", record.type.name)
+                put("amount", record.amount)
+                put("categoryId", record.categoryId)
+                put("note", record.note)
+                put("date", record.date.toString())
+                put("createdAt", record.createdAt)
+            })
+        }
+        runCatching { file.writeText(array.toString()) }
+    }
+}
+
+private fun dedupeKeys(payment: ParsedPayment): List<String> {
+    val note = payment.note.lowercase().replace(Regex("\\s+"), "").take(20)
+    return listOf(
+        "src|${payment.channel.name}|${payment.type.name}|${payment.amount}|$note",
+        "amt|${payment.type.name}|${payment.amount}"
+    )
+}
+
+private fun queuePayment(context: Context, payment: ParsedPayment) {
+    if (AutoBookkeepPrefs.shouldSkip(context, dedupeKeys(payment))) return
+    val note = if (payment.channel == AutoChannel.BANK_SMS) {
+        payment.note
+    } else {
+        "${payment.channel.shortLabel} · ${payment.note}".take(40)
+    }
+    val record = LedgerRecord(
+        id = "auto-" + UUID.randomUUID().toString().take(12),
+        type = payment.type,
+        amount = payment.amount,
+        categoryId = payment.categoryId,
+        note = note,
+        date = LocalDate.now(),
+        createdAt = System.currentTimeMillis()
+    )
+    AutoPendingStore(context).append(record)
+    AutoBookkeepBus.notifyChanged()
+    Log.d("AutoBookkeep", "queued ${payment.channel.name} ${payment.type.name} ${payment.amount}")
+}
+
+/**
+ * 监听支付宝、微信、美团、淘宝、抖音、快手的通知，把支付类通知转成待入账记录。
+ * 需要用户在系统「通知使用权」里手动授予本应用权限。
+ */
+class AutoBookkeepService : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val notification = sbn?.notification ?: return
+        val channel = AutoChannel.forPackage(sbn.packageName) ?: return
+        if (sbn.isOngoing) return
+        val context = applicationContext ?: return
+        if (!AutoBookkeepPrefs.isEnabled(context)) return
+        if (!AutoBookkeepPrefs.isChannelEnabled(context, channel)) return
+
+        val raw = PaymentNotificationParser.extractText(notification)
+        val payment = PaymentNotificationParser.parse(channel, raw) ?: return
+        queuePayment(context, payment)
+    }
+}
+
+/**
+ * 解析银行交易短信。需要用户在「我的 → 自动记账」里开启银行短信并授予短信权限。
+ */
+class BankSmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        if (!AutoBookkeepPrefs.isEnabled(context)) return
+        if (!AutoBookkeepPrefs.isChannelEnabled(context, AutoChannel.BANK_SMS)) return
+        val messages: Array<SmsMessage> = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        if (messages.isEmpty()) return
+        val body = messages.joinToString("") { it.messageBody ?: "" }
+        val payment = BankSmsParser.parse(body) ?: return
+        queuePayment(context, payment)
+    }
+}

@@ -1,0 +1,1383 @@
+package com.esing.jizhang.ui.screens
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.esing.jizhang.data.AutoChannel
+import com.esing.jizhang.data.Category
+import com.esing.jizhang.data.CsvCodec
+import com.esing.jizhang.data.ImportSummary
+import com.esing.jizhang.data.LedgerState
+import com.esing.jizhang.data.RecurringEngine
+import com.esing.jizhang.data.RecurringRule
+import com.esing.jizhang.data.SyncConfig
+import com.esing.jizhang.data.SyncStatus
+import com.esing.jizhang.data.ThemeKey
+import com.esing.jizhang.data.TxType
+import com.esing.jizhang.ui.components.CategoryAvatar
+import com.esing.jizhang.ui.components.CategoryEditorDialog
+import com.esing.jizhang.ui.components.ConfirmDialog
+import com.esing.jizhang.ui.components.SectionHeader
+import com.esing.jizhang.ui.components.SegmentedControl
+import com.esing.jizhang.ui.components.SoftCard
+import com.esing.jizhang.ui.theme.AllPalettes
+import com.esing.jizhang.ui.theme.AppTheme
+import com.esing.jizhang.util.formatAmount
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: LedgerState,
+    syncStatus: SyncStatus,
+    syncConfig: SyncConfig,
+    autoEnabled: Boolean,
+    autoChannels: Set<AutoChannel>,
+    onThemeChange: (ThemeKey) -> Unit,
+    onAddCategory: (name: String, emoji: String, type: TxType) -> Category?,
+    onDeleteCategory: (categoryId: String) -> Unit,
+    onOpenRuleEditor: (RecurringRule?) -> Unit,
+    onToggleRule: (ruleId: String, enabled: Boolean) -> Unit,
+    onDeleteRule: (ruleId: String) -> Unit,
+    onImportCsv: (text: String) -> ImportSummary,
+    onExportCsv: () -> String,
+    onLoadDemo: () -> Int,
+    onClearAll: () -> Unit,
+    onOpenFamily: () -> Unit,
+    onSaveSyncConfig: (serverUrl: String, token: String) -> Unit,
+    onToggleSync: (Boolean) -> Unit,
+    onSyncNow: () -> Unit,
+    onAutoBookkeepChange: (Boolean) -> Unit,
+    onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val palette = AppTheme.colors
+    val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
+    var categoryType by remember { mutableStateOf(TxType.EXPENSE) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+    var pendingDeleteCategory by remember { mutableStateOf<Category?>(null) }
+    var pendingDeleteRule by remember { mutableStateOf<RecurringRule?>(null) }
+    var showDemoConfirm by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var importSummary by remember { mutableStateOf<ImportSummary?>(null) }
+    var showSyncDialog by remember { mutableStateOf(false) }
+    var showBackgroundHelp by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasNotificationAccess by remember {
+        mutableStateOf(
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        )
+    }
+    var hasSmsPermission by remember { mutableStateOf(checkSmsPermission(context)) }
+    var hasBatteryExemption by remember { mutableStateOf(checkBatteryExemption(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationAccess =
+                    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+                hasSmsPermission = checkSmsPermission(context)
+                hasBatteryExemption = checkBatteryExemption(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[Manifest.permission.RECEIVE_SMS] == true
+        hasSmsPermission = granted
+        if (granted) {
+            onAutoChannelChange(AutoChannel.BANK_SMS, true)
+            onMessage("已开启银行短信自动记账")
+        } else {
+            onMessage("未授予短信权限，银行短信自动记账未开启")
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.onSuccess { bytes ->
+                val text = bytes?.let { CsvCodec.decode(it) }
+                if (text.isNullOrBlank()) {
+                    importSummary = ImportSummary(0, 0, 0, "文件内容为空")
+                } else {
+                    importSummary = onImportCsv(text)
+                }
+            }.onFailure {
+                importSummary = ImportSummary(0, 0, 0, it.message ?: "读取文件失败")
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(onExportCsv()) }
+            }.onSuccess {
+                onMessage("CSV 已导出")
+            }.onFailure {
+                onMessage("导出失败：${it.message ?: "无法写入文件"}")
+            }
+        }
+    }
+
+    val themeCategories = remember(state.categories, categoryType) {
+        state.categories.filter { it.type == categoryType }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 124.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        item(key = "title") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 2.dp)
+            ) {
+                Text("我的", style = MaterialTheme.typography.headlineSmall, color = palette.ink)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "外观、分类与数据，都在这里",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted
+                )
+            }
+        }
+
+        item(key = "profile") {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 18.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(
+                        Brush.linearGradient(listOf(palette.gradientStart, palette.gradientEnd))
+                    )
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("¥", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(13.dp))
+                        Column {
+                            Text(
+                                "轻记账",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "简单记录，清楚生活",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.76f)
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text(
+                                "本地存储",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        ProfileStat("累计记账", "${state.records.size}", Modifier.weight(1f))
+                        ProfileStat("自定义分类", "${state.categories.count { it.custom }}", Modifier.weight(1f))
+                        ProfileStat("定时规则", "${state.rules.size}", Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        item(key = "family") {
+            SoftCard(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                contentPadding = PaddingValues(vertical = 6.dp)
+            ) {
+                DataRow(
+                    icon = Icons.Filled.Groups,
+                    title = "家庭账本",
+                    subtitle = "按年记录家庭大额收支，类目和备注自填",
+                    onClick = onOpenFamily
+                )
+            }
+        }
+
+        item(key = "appearance") {
+            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
+                SectionHeader("外观主题")
+                Spacer(Modifier.height(12.dp))
+                AllPalettes.chunked(3).forEach { rowPalettes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowPalettes.forEach { p ->
+                            val selected = state.theme == p.key
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) p.brandSoft else Color(0xFFF8F9FB))
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) p.brand else Color.Transparent,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { onThemeChange(p.key) }
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(p.gradientStart, p.gradientEnd)
+                                            )
+                                        )
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    p.key.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) p.brandDeep else palette.ink
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+
+        item(key = "categories") {
+            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
+                SectionHeader("分类管理", "添加分类") { showCategoryDialog = true }
+                Spacer(Modifier.height(10.dp))
+                SegmentedControl(
+                    options = listOf(TxType.EXPENSE, TxType.INCOME),
+                    selected = categoryType,
+                    onSelect = { categoryType = it },
+                    label = { it.label },
+                    selectedColor = { if (it == TxType.EXPENSE) palette.expense else palette.income }
+                )
+                Spacer(Modifier.height(12.dp))
+                key(categoryType) {
+                    CategoryManagementPager(
+                        categories = themeCategories,
+                        onDelete = { pendingDeleteCategory = it }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "删除自定义分类后，原账单会自动归入「其他」",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+            }
+        }
+
+        item(key = "recurring") {
+            SoftCard(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                contentPadding = PaddingValues(vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("定时记账", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "房租、订阅、工资等固定收支自动记",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
+                        )
+                    }
+                    Surface(
+                        color = palette.brandSoft,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.clickable { onOpenRuleEditor(null) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = palette.brandDeep,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                "添加",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.brandDeep
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (state.rules.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🕒", fontSize = 22.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "还没有定时记账，添加一条试试",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
+                        )
+                    }
+                } else {
+                    state.rules.forEachIndexed { index, rule ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+                                thickness = 0.6.dp,
+                                color = palette.line
+                            )
+                        }
+                        RuleRow(
+                            rule = rule,
+                            category = state.categories.firstOrNull { it.id == rule.categoryId },
+                            onEdit = { onOpenRuleEditor(rule) },
+                            onToggle = { onToggleRule(rule.id, it) },
+                            onDelete = { pendingDeleteRule = rule }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "到期后会在打开 App 或后台每日检查时自动补记，完全离线。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+
+        item(key = "auto") {
+            SoftCard(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                contentPadding = PaddingValues(vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.brandSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            tint = palette.brand,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("自动记账", style = MaterialTheme.typography.titleSmall, color = palette.ink)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "支付宝、微信、美团、淘宝、抖音、快手、银行短信",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted
+                        )
+                    }
+                    Switch(
+                        checked = autoEnabled,
+                        onCheckedChange = onAutoBookkeepChange
+                    )
+                }
+
+                if (autoEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "识别来源",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AutoChannel.entries.forEach { channel ->
+                            val enabled = channel in autoChannels
+                            AutoChannelChip(channel = channel, enabled = enabled) {
+                                if (channel == AutoChannel.BANK_SMS && !enabled && !hasSmsPermission) {
+                                    smsPermissionLauncher.launch(
+                                        arrayOf(Manifest.permission.RECEIVE_SMS)
+                                    )
+                                } else {
+                                    onAutoChannelChange(channel, !enabled)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (hasNotificationAccess) {
+                        Text(
+                            "已获得通知使用权，支付成功通知会自动入账，可随时在明细里修改。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFF4E5))
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "未开启通知使用权，点击去系统设置开启",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFB4690E),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFFB4690E),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (AutoChannel.BANK_SMS in autoChannels && !hasSmsPermission) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFF4E5))
+                                .clickable {
+                                    smsPermissionLauncher.launch(
+                                        arrayOf(Manifest.permission.RECEIVE_SMS)
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "银行短信已开启，但未授予短信权限，点击授权",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFB4690E),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFFB4690E),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "银行短信只在本机解析金额和方向，不保存短信全文；账本仍会按你的同步设置备份。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (hasBatteryExemption) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = palette.income,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "后台运行已允许，支付通知在后台也能正常入账",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFF4E5))
+                                .clickable { showBackgroundHelp = true }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.BatteryAlert,
+                                contentDescription = null,
+                                tint = Color(0xFFB4690E),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "后台运行未完全允许",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFB4690E)
+                                )
+                                Text(
+                                    "系统可能冻结轻记账，导致通知漏记，点击去设置",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFB4690E).copy(alpha = 0.82f)
+                                )
+                            }
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFFB4690E),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "打开后会自动识别支付通知，银行短信需要单独授权。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+        }
+
+        item(key = "sync") {
+            SoftCard(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                contentPadding = PaddingValues(vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.brandSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.CloudSync,
+                            contentDescription = null,
+                            tint = palette.brand,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("每日自动同步", style = MaterialTheme.typography.titleSmall, color = palette.ink)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "每天 22:00 备份到家里的服务器",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted
+                        )
+                    }
+                    Switch(
+                        checked = syncConfig.enabled,
+                        onCheckedChange = onToggleSync
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "服务器：${syncConfig.serverUrl.ifBlank { "未设置" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                if (syncConfig.enabled) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "设备：${syncConfig.deviceName} · ID ${syncConfig.deviceId.take(8)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                DataRow(
+                    icon = Icons.Filled.Sync,
+                    title = if (syncStatus.syncing) "正在同步…" else "立即同步",
+                    subtitle = syncStatusText(syncStatus),
+                    onClick = {
+                        if (!syncConfig.enabled) {
+                            onMessage("请先开启自动同步")
+                        } else if (!syncStatus.syncing) {
+                            onSyncNow()
+                        }
+                    }
+                )
+                DataRow(
+                    icon = Icons.Filled.Settings,
+                    title = "同步服务器设置",
+                    subtitle = "修改地址与访问令牌",
+                    onClick = { showSyncDialog = true }
+                )
+                Text(
+                    "每次同步上传完整账本快照，服务端按设备、年份归档，仅保留最近 7 份。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        item(key = "data") {
+            SoftCard(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                contentPadding = PaddingValues(vertical = 16.dp)
+            ) {
+                SectionHeader("数据管理")
+                Spacer(Modifier.height(6.dp))
+                DataRow(
+                    icon = Icons.Filled.FileDownload,
+                    title = "导出 CSV",
+                    subtitle = "把全部账单保存为表格文件",
+                    onClick = {
+                        exportLauncher.launch("轻记账_账单_${LocalDate.now()}.csv")
+                    }
+                )
+                DataRow(
+                    icon = Icons.Filled.FileUpload,
+                    title = "导入 CSV",
+                    subtitle = "支持 日期,类型,分类,金额,备注 格式",
+                    onClick = {
+                        importLauncher.launch(
+                            arrayOf(
+                                "text/*",
+                                "application/csv",
+                                "application/vnd.ms-excel",
+                                "application/octet-stream"
+                            )
+                        )
+                    }
+                )
+                DataRow(
+                    icon = Icons.Filled.AutoAwesome,
+                    title = "载入示例数据",
+                    subtitle = "快速体验图表与统计功能",
+                    onClick = { showDemoConfirm = true }
+                )
+                DataRow(
+                    icon = Icons.Filled.DeleteForever,
+                    title = "清空所有账单",
+                    subtitle = "删除个人账单和定时规则，家庭账本保留",
+                    danger = true,
+                    onClick = { showClearConfirm = true }
+                )
+            }
+        }
+
+        item(key = "about") {
+            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = palette.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("关于轻记账", style = MaterialTheme.typography.titleSmall, color = palette.ink)
+                    Spacer(Modifier.weight(1f))
+                    Text("v$versionName", style = MaterialTheme.typography.labelSmall, color = palette.muted)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "账单默认只保存在本机；开启每日同步后会备份到你自己填写的服务器，不会上传到任何第三方。卸载 App 前建议先导出 CSV。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted
+                )
+            }
+        }
+    }
+
+    if (showCategoryDialog) {
+        CategoryEditorDialog(
+            type = categoryType,
+            onDismiss = { showCategoryDialog = false },
+            onConfirm = { name, emoji ->
+                onAddCategory(name, emoji, categoryType)
+                showCategoryDialog = false
+            }
+        )
+    }
+
+    pendingDeleteCategory?.let { category ->
+        ConfirmDialog(
+            title = "删除分类「${category.name}」？",
+            message = "该分类下的账单和定时规则会归入同类别的「其他」中。",
+            confirmLabel = "删除",
+            danger = true,
+            onDismiss = { pendingDeleteCategory = null },
+            onConfirm = { onDeleteCategory(category.id) }
+        )
+    }
+
+    pendingDeleteRule?.let { rule ->
+        ConfirmDialog(
+            title = "删除这条定时记账？",
+            message = "已经生成的历史账单不会被删除。",
+            confirmLabel = "删除",
+            danger = true,
+            onDismiss = { pendingDeleteRule = null },
+            onConfirm = { onDeleteRule(rule.id) }
+        )
+    }
+
+    if (showDemoConfirm) {
+        ConfirmDialog(
+            title = "载入示例数据？",
+            message = "会向当前账本添加一组分布全年的示例账单，不会覆盖已有数据。",
+            confirmLabel = "载入",
+            onDismiss = { showDemoConfirm = false },
+            onConfirm = {
+                val count = onLoadDemo()
+                onMessage(if (count > 0) "已添加 $count 笔示例账单" else "没有可添加的数据")
+            }
+        )
+    }
+
+    if (showClearConfirm) {
+        ConfirmDialog(
+            title = "清空所有数据？",
+            message = "个人账单、定时规则和自定义分类都会删除，家庭账本和主题会保留。操作不可恢复，建议先导出 CSV 或同步备份。",
+            confirmLabel = "确认清空",
+            danger = true,
+            onDismiss = { showClearConfirm = false },
+            onConfirm = onClearAll
+        )
+    }
+
+    importSummary?.let { summary ->
+        AlertDialog(
+            onDismissRequest = { importSummary = null },
+            title = { Text(if (summary.error != null) "导入失败" else "导入完成") },
+            text = {
+                Text(
+                    summary.error ?: "成功导入 ${summary.added} 笔账单，跳过 ${summary.skipped} 行无效数据，新增 ${summary.newCategories} 个分类。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { importSummary = null }) {
+                    Text("知道了", color = palette.brand)
+                }
+            },
+            containerColor = Color.White
+        )
+    }
+
+    if (showSyncDialog) {
+        var server by remember { mutableStateOf(syncConfig.serverUrl) }
+        var token by remember { mutableStateOf(syncConfig.token) }
+        AlertDialog(
+            onDismissRequest = { showSyncDialog = false },
+            title = { Text("同步服务器") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        label = { Text("服务器地址") },
+                        placeholder = { Text("http://your-server:8787") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        label = { Text("访问令牌") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "令牌需要与服务器上的 SYNC_TOKEN 一致。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveSyncConfig(server, token)
+                        showSyncDialog = false
+                    },
+                    enabled = server.isNotBlank()
+                ) {
+                    Text("保存", color = if (server.isNotBlank()) palette.brand else palette.muted)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSyncDialog = false }) {
+                    Text("取消", color = palette.muted)
+                }
+            },
+            containerColor = Color.White
+        )
+    }
+
+    if (showBackgroundHelp) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundHelp = false },
+            title = { Text("允许后台运行") },
+            text = {
+                Text(
+                    "为了避免支付通知在后台被系统冻结，请允许轻记账后台运行。\n\n" +
+                        "ColorOS / OnePlus：应用信息 → 耗电管理 → 完全允许后台行为。\n" +
+                        "其他系统：电池优化 → 不限制。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBackgroundHelp = false
+                        openBackgroundSettings(context)
+                    }
+                ) {
+                    Text("打开设置", color = palette.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackgroundHelp = false }) {
+                    Text("取消", color = palette.muted)
+                }
+            },
+            containerColor = Color.White
+        )
+    }
+}
+
+private fun syncStatusText(status: SyncStatus): String {
+    if (status.syncing) return "正在上传账本快照…"
+    if (status.lastSyncAt <= 0L) return "还没有同步记录"
+    val time = Instant.ofEpochMilli(status.lastSyncAt)
+        .atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+    val prefix = if (status.lastOk) "上次成功 $time" else "上次失败 $time"
+    return if (status.lastMessage.isBlank()) prefix else "$prefix · ${status.lastMessage}"
+}
+
+@Composable
+private fun CategoryManagementPager(
+    categories: List<Category>,
+    onDelete: (Category) -> Unit
+) {
+    val palette = AppTheme.colors
+    val pages = remember(categories) {
+        categories.chunked(6).ifEmpty { listOf(emptyList()) }
+    }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+
+    LaunchedEffect(pages.size) {
+        if (pagerState.currentPage > pages.lastIndex) {
+            pagerState.scrollToPage(pages.lastIndex.coerceAtLeast(0))
+        }
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp),
+            pageSpacing = 12.dp
+        ) { page ->
+            val items = pages[page]
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                repeat(2) { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        repeat(3) { column ->
+                            val category = items.getOrNull(row * 3 + column)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (category != null) {
+                                    CategoryChip(
+                                        category = category,
+                                        onDelete = { onDelete(category) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pages.size > 1) {
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(pages.size) { index ->
+                    val active = pagerState.currentPage == index
+                    Box(
+                        modifier = Modifier
+                            .height(6.dp)
+                            .width(if (active) 16.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(if (active) palette.brand else Color(0xFFD8DEE6))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryChip(
+    category: Category,
+    onDelete: () -> Unit
+) {
+    val palette = AppTheme.colors
+    Box(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFFF6F8FA))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(category.emoji, fontSize = 14.sp)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                category.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (category.custom) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 3.dp, y = (-3).dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(0.8.dp, palette.line, CircleShape)
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "删除分类",
+                    tint = palette.muted,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White.copy(alpha = 0.14f)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.68f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RuleRow(
+    rule: RecurringRule,
+    category: Category?,
+    onEdit: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = AppTheme.colors
+    val nextRun = remember(rule) { RecurringEngine.nextRun(rule) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CategoryAvatar(emoji = category?.emoji ?: "🧾", size = 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    rule.note.ifBlank { category?.name ?: "定时记账" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.ink,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    (if (rule.type == TxType.INCOME) "+" else "-") + "¥" + formatAmount(rule.amount),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (rule.type == TxType.INCOME) palette.income else palette.expense,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                buildString {
+                    append(RecurringEngine.scheduleLabel(rule))
+                    if (rule.enabled && nextRun != null) {
+                        append(" · 下次 ")
+                        append(nextRun.monthValue)
+                        append("月")
+                        append(nextRun.dayOfMonth)
+                        append("日")
+                    } else if (!rule.enabled) {
+                        append(" · 已暂停")
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.muted
+            )
+        }
+        Switch(
+            checked = rule.enabled,
+            onCheckedChange = onToggle
+        )
+        IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+            Icon(
+                Icons.Filled.DeleteOutline,
+                contentDescription = "删除规则",
+                tint = palette.muted.copy(alpha = 0.7f),
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DataRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val palette = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (danger) palette.expense.copy(alpha = 0.08f) else palette.brandSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (danger) palette.expense else palette.brand,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (danger) palette.expense else palette.ink
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.muted)
+        }
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = Color(0xFFC4CBD4),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun AutoChannelChip(
+    channel: AutoChannel,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = AppTheme.colors
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (enabled) palette.brandSoft else Color(0xFFF4F6F9),
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (enabled) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = palette.brand,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFC4CBD4))
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                channel.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) palette.brandDeep else palette.muted
+            )
+        }
+    }
+}
+
+private fun checkSmsPermission(context: android.content.Context): Boolean {
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECEIVE_SMS
+    ) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun checkBatteryExemption(context: android.content.Context): Boolean {
+    val power = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager
+        ?: return false
+    return power.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun openBackgroundSettings(context: android.content.Context) {
+    val manufacturer = Build.MANUFACTURER.lowercase()
+    val colorOs = manufacturer.contains("oppo") ||
+        manufacturer.contains("oneplus") ||
+        manufacturer.contains("realme")
+    val packageUri = Uri.parse("package:${context.packageName}")
+    val intent = if (colorOs) {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+    } else {
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)
+    }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }.onFailure {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+}

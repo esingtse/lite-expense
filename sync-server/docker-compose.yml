@@ -1,0 +1,13 @@
+services:
+  jizhang-sync:
+    build: .
+    container_name: jizhang-sync
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      SYNC_TOKEN: "${SYNC_TOKEN:-change-me}"
+      KEEP_FILES: "7"
+      TZ: "Asia/Shanghai"
+    volumes:
+      - ./data:/data

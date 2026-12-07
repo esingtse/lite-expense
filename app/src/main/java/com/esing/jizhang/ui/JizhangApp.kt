@@ -1,0 +1,545 @@
+package com.esing.jizhang.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.esing.jizhang.data.ChartScope
+import com.esing.jizhang.data.LedgerRecord
+import com.esing.jizhang.data.LedgerViewModel
+import com.esing.jizhang.data.RecordSort
+import com.esing.jizhang.data.RecurringRule
+import com.esing.jizhang.ui.components.ConfirmDialog
+import com.esing.jizhang.ui.components.QuickAmountEditor
+import com.esing.jizhang.ui.components.RecordActionSheet
+import com.esing.jizhang.ui.screens.AddRecordScreen
+import com.esing.jizhang.ui.screens.CategoryDetailScreen
+import com.esing.jizhang.ui.screens.ChartsScreen
+import com.esing.jizhang.ui.screens.FamilyLedgerScreen
+import com.esing.jizhang.ui.screens.HomeScreen
+import com.esing.jizhang.ui.screens.MonthlyScreen
+import com.esing.jizhang.ui.screens.RecurringEditorScreen
+import com.esing.jizhang.ui.screens.SearchScreen
+import com.esing.jizhang.ui.screens.SettingsScreen
+import com.esing.jizhang.ui.theme.AppTheme
+import com.esing.jizhang.ui.theme.JizhangTheme
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.abs
+
+private sealed interface Route {
+    data object Home : Route
+    data object Charts : Route
+    data object Monthly : Route
+    data object Settings : Route
+    data class CategoryDetail(
+        val categoryId: String,
+        val scope: ChartScope,
+        val month: YearMonth
+    ) : Route
+    data object Search : Route
+    data object FamilyLedger : Route
+    data class RuleEditor(val rule: RecurringRule?) : Route
+}
+
+private data class EditorState(
+    val record: LedgerRecord? = null,
+    val date: LocalDate? = null
+)
+
+@Composable
+fun JizhangApp(viewModel: LedgerViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val syncConfig by viewModel.syncConfig.collectAsStateWithLifecycle()
+    val autoEnabled by viewModel.autoEnabled.collectAsStateWithLifecycle()
+    val autoChannels by viewModel.autoChannels.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var monthKey by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    val month = remember(monthKey) { YearMonth.parse(monthKey) }
+    var homeSortKey by rememberSaveable { mutableStateOf(RecordSort.DATE.name) }
+    val homeSort = remember(homeSortKey) { RecordSort.valueOf(homeSortKey) }
+    var route by remember { mutableStateOf<Route>(Route.Home) }
+    var editor by remember { mutableStateOf<EditorState?>(null) }
+    var quickEdit by remember { mutableStateOf<LedgerRecord?>(null) }
+    var recordAction by remember { mutableStateOf<LedgerRecord?>(null) }
+    var deleteTarget by remember { mutableStateOf<LedgerRecord?>(null) }
+    var monthlyReturn by remember { mutableStateOf<YearMonth?>(null) }
+    var homeStatusBarWhite by remember { mutableStateOf(true) }
+    val monthlyListState = rememberLazyListState()
+
+    fun showMessage(message: String) {
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    fun backToMonthly() {
+        monthlyReturn?.let { monthKey = it.toString() }
+        monthlyReturn = null
+        route = Route.Monthly
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    BackHandler(enabled = route == Route.Charts || route == Route.Monthly || route == Route.Settings) {
+        route = Route.Home
+    }
+    BackHandler(enabled = route is Route.CategoryDetail) {
+        route = Route.Charts
+    }
+    BackHandler(enabled = route == Route.FamilyLedger) {
+        route = Route.Settings
+    }
+    BackHandler(enabled = route == Route.Home && monthlyReturn != null) {
+        backToMonthly()
+    }
+
+    JizhangTheme(state.theme) {
+        val palette = AppTheme.colors
+        val mainRoute = when (route) {
+            is Route.Search -> Route.Home
+            is Route.RuleEditor -> Route.Settings
+            else -> route
+        }
+        val showBottomBar = route == Route.Home || route == Route.Charts ||
+            route == Route.Monthly || route == Route.Settings
+        val darkBackdrop = quickEdit != null || recordAction != null || deleteTarget != null
+        val lightStatusIcons = darkBackdrop ||
+            (route == Route.Home && editor == null && homeStatusBarWhite)
+        SystemBars(
+            lightStatusIcons = lightStatusIcons,
+            lightNavigationIcons = darkBackdrop
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFFE9EDF2)),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .background(palette.background)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    when (val current = mainRoute) {
+                        Route.Home -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .edgeSwipeBack(enabled = monthlyReturn != null) { backToMonthly() }
+                        ) {
+                            HomeScreen(
+                                state = state,
+                                month = month,
+                                sort = homeSort,
+                                onSortChange = { homeSortKey = it.name },
+                                onMonthChange = { monthKey = it.toString() },
+                                onSearch = { route = Route.Search },
+                                onAdd = { editor = EditorState(date = LocalDate.now()) },
+                                onEdit = { editor = EditorState(record = it) },
+                                onDeleteRecord = { viewModel.deleteRecord(it.id) },
+                                onLongPress = { recordAction = it },
+                                onAmountClick = { quickEdit = it },
+                                showBackToMonthly = monthlyReturn != null,
+                                onBackToMonthly = ::backToMonthly,
+                                onStatusBarWhiteChange = { homeStatusBarWhite = it }
+                            )
+                        }
+                        Route.Charts -> ChartsScreen(
+                            state = state,
+                            month = month,
+                            onMonthChange = { monthKey = it.toString() },
+                            onOpenCategory = { categoryId, chartScope ->
+                                route = Route.CategoryDetail(categoryId, chartScope, month)
+                            }
+                        )
+                        Route.Monthly -> MonthlyScreen(
+                            state = state,
+                            month = month,
+                            onMonthChange = { monthKey = it.toString() },
+                            onSelectMonth = {
+                                monthlyReturn = month
+                                monthKey = it.toString()
+                                route = Route.Home
+                            },
+                            listState = monthlyListState
+                        )
+                        Route.Settings -> SettingsScreen(
+                            state = state,
+                            syncStatus = syncStatus,
+                            syncConfig = syncConfig,
+                            autoEnabled = autoEnabled,
+                            autoChannels = autoChannels,
+                            onThemeChange = viewModel::setTheme,
+                            onAddCategory = viewModel::addCategory,
+                            onDeleteCategory = viewModel::deleteCategory,
+                            onOpenRuleEditor = { route = Route.RuleEditor(it) },
+                            onToggleRule = viewModel::toggleRule,
+                            onDeleteRule = viewModel::deleteRule,
+                            onImportCsv = viewModel::importCsv,
+                            onExportCsv = viewModel::exportCsv,
+                            onLoadDemo = viewModel::loadDemoData,
+                            onClearAll = viewModel::clearAll,
+                            onOpenFamily = { route = Route.FamilyLedger },
+                            onSaveSyncConfig = viewModel::saveSyncConfig,
+                            onToggleSync = viewModel::setSyncEnabled,
+                            onSyncNow = viewModel::syncNow,
+                            onAutoBookkeepChange = viewModel::setAutoBookkeep,
+                            onAutoChannelChange = viewModel::setAutoChannel,
+                            onMessage = ::showMessage
+                        )
+                        is Route.CategoryDetail -> CategoryDetailScreen(
+                            state = state,
+                            categoryId = current.categoryId,
+                            scope = current.scope,
+                            month = current.month,
+                            onBack = { route = Route.Charts },
+                            onEdit = { editor = EditorState(record = it) },
+                            onDeleteRecord = { viewModel.deleteRecord(it.id) },
+                            onLongPress = { recordAction = it },
+                            onAmountClick = { quickEdit = it }
+                        )
+                        Route.FamilyLedger -> FamilyLedgerScreen(
+                            state = state,
+                            onBack = { route = Route.Settings },
+                            onAdd = viewModel::addFamilyRecord,
+                            onUpdate = viewModel::updateFamilyRecord,
+                            onDelete = viewModel::deleteFamilyRecord
+                        )
+                        else -> Unit
+                    }
+                }
+
+                if (showBottomBar) {
+                    BottomBar(
+                        route = route,
+                        onTab = {
+                            monthlyReturn = null
+                            route = it
+                        },
+                        onAdd = { editor = EditorState(date = LocalDate.now()) },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            bottom = if (showBottomBar) 96.dp else 24.dp,
+                            start = 18.dp,
+                            end = 18.dp
+                        )
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = Color(0xFF1F2A37),
+                        contentColor = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+
+                if (route is Route.Search) {
+                    SearchScreen(
+                        state = state,
+                        onBack = { route = Route.Home },
+                        onEdit = { editor = EditorState(record = it) },
+                        onDeleteRecord = { viewModel.deleteRecord(it.id) },
+                        onLongPress = { recordAction = it },
+                        onAmountClick = { quickEdit = it }
+                    )
+                }
+
+                if (route is Route.RuleEditor) {
+                    RecurringEditorScreen(
+                        categories = state.categories,
+                        initial = (route as Route.RuleEditor).rule,
+                        onBack = { route = Route.Settings },
+                        onSave = { viewModel.saveRule(it) }
+                    )
+                }
+
+                editor?.let { current ->
+                    AddRecordScreen(
+                        categories = state.categories,
+                        records = state.records,
+                        initial = current.record,
+                        initialDate = current.date,
+                        onClose = { editor = null },
+                        onSave = { type, amount, categoryId, note, date ->
+                            viewModel.addRecord(type, amount, categoryId, note, date)
+                        },
+                        onUpdate = viewModel::updateRecord,
+                        onDelete = { viewModel.deleteRecord(it.id) },
+                        onAddCategory = viewModel::addCategory
+                    )
+                }
+
+                recordAction?.let { record ->
+                    RecordActionSheet(
+                        record = record,
+                        category = state.categories.firstOrNull { it.id == record.categoryId },
+                        onDismiss = { recordAction = null },
+                        onEdit = { editor = EditorState(record = record) },
+                        onDelete = { deleteTarget = record }
+                    )
+                }
+
+                deleteTarget?.let { record ->
+                    ConfirmDialog(
+                        title = "删除这笔账单？",
+                        message = "删除后不可恢复。",
+                        confirmLabel = "删除",
+                        danger = true,
+                        onDismiss = { deleteTarget = null },
+                        onConfirm = { viewModel.deleteRecord(record.id) }
+                    )
+                }
+
+                quickEdit?.let { record ->
+                    QuickAmountEditor(
+                        record = record,
+                        category = state.categories.firstOrNull { it.id == record.categoryId },
+                        onDismiss = { quickEdit = null },
+                        onSave = { amount ->
+                            viewModel.updateRecord(record.copy(amount = amount))
+                            quickEdit = null
+                        },
+                        onOpenFullEdit = {
+                            quickEdit = null
+                            editor = EditorState(record = record)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 从屏幕左右边缘水平滑动返回：只在边缘起手且水平位移足够时触发，避免影响列表滑动。
+ */
+private fun Modifier.edgeSwipeBack(enabled: Boolean, onBack: () -> Unit): Modifier {
+    if (!enabled) return this
+    return pointerInput(enabled) {
+        val edge = 18.dp.toPx()
+        val threshold = 64.dp.toPx()
+        val slop = 12.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val fromLeft = down.position.x <= edge
+            val fromRight = down.position.x >= size.width - edge
+            if (!fromLeft && !fromRight) return@awaitEachGesture
+            val startX = down.position.x
+            val startY = down.position.y
+            var lastX = startX
+            var lastY = startY
+            var horizontal = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                lastX = change.position.x
+                lastY = change.position.y
+                val dx = lastX - startX
+                val dy = lastY - startY
+                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
+                    horizontal = true
+                    change.consume()
+                }
+                if (!change.pressed) break
+            }
+            val dx = lastX - startX
+            val dy = lastY - startY
+            if (horizontal && abs(dx) > threshold && abs(dx) > abs(dy) * 1.2f) {
+                if ((fromLeft && dx > 0) || (fromRight && dx < 0)) onBack()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemBars(
+    lightStatusIcons: Boolean,
+    lightNavigationIcons: Boolean
+) {
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val activity = view.context.findActivity() ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(activity.window, view)
+            controller.isAppearanceLightStatusBars = !lightStatusIcons
+            controller.isAppearanceLightNavigationBars = !lightNavigationIcons
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun BottomBar(
+    route: Route,
+    onTab: (Route) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = AppTheme.colors
+    val tabs = listOf(
+        Triple(Route.Home, "明细", Icons.AutoMirrored.Filled.ReceiptLong),
+        Triple(Route.Charts, "图表", Icons.Filled.PieChart),
+        null,
+        Triple(Route.Monthly, "月账单", Icons.Filled.CalendarMonth),
+        Triple(Route.Settings, "我的", Icons.Filled.Person)
+    )
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = Color.White,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shadowElevation = 20.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(66.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                if (tab == null) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .shadow(7.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(palette.gradientStart, palette.gradientEnd)
+                                    )
+                                )
+                                .clickable(onClick = onAdd),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = "快速记账",
+                                tint = Color.White,
+                                modifier = Modifier.size(27.dp)
+                            )
+                        }
+                    }
+                } else {
+                    val (tabRoute, label, icon) = tab
+                    val selected = route == tabRoute
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { onTab(tabRoute) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .width(44.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(if (selected) palette.brandSoft else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = label,
+                                tint = if (selected) palette.brand else palette.muted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            label,
+                            fontSize = 10.sp,
+                            color = if (selected) palette.brand else palette.muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
