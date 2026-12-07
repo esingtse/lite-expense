@@ -120,6 +120,10 @@ class LedgerStorage(context: Context) {
     /** 导出完整账本 JSON，用于本地同步快照。 */
     fun exportJson(state: LedgerState): String = state.toJson().toString()
 
+    /** 从服务器快照恢复完整账本，格式不合法时返回 null。 */
+    fun importJson(text: String): LedgerState? =
+        runCatching { parseState(JSONObject(text)) }.getOrNull()
+
     private fun parseType(value: String): TxType {
         return if (value == TxType.INCOME.name) TxType.INCOME else TxType.EXPENSE
     }

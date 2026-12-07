@@ -11,6 +11,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.esing.jizhang.BuildConfig
+import com.esing.jizhang.util.UserIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -39,18 +41,27 @@ data class SyncStatus(
     val syncing: Boolean = false
 )
 
-/** 同步配置保存在本机，设备 ID 首次生成后固定，服务端按它分目录。 */
+/** 同步配置保存在本机；设备 ID 优先使用用户绑定的手机号，未绑定时沿用旧的随机 ID。 */
 class SyncPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun load(): SyncConfig {
-        val deviceId = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
+        val phone = UserIdentity.get(appContext)
+        val storedId = prefs.getString(KEY_DEVICE_ID, null)
+        val deviceId = phone ?: storedId ?: UUID.randomUUID().toString().also {
             prefs.edit().putString(KEY_DEVICE_ID, it).apply()
+        }
+        if (phone != null && phone != storedId) {
+            prefs.edit().putString(KEY_DEVICE_ID, phone).apply()
         }
         return SyncConfig(
             serverUrl = prefs.getString(KEY_SERVER, DEFAULT_SERVER).orEmpty(),
             token = prefs.getString(KEY_TOKEN, DEFAULT_TOKEN).orEmpty(),
-            enabled = prefs.getBoolean(KEY_ENABLED, false),
+            enabled = prefs.getBoolean(
+                KEY_ENABLED,
+                DEFAULT_SERVER.isNotBlank() && DEFAULT_TOKEN.isNotBlank()
+            ),
             deviceId = deviceId,
             deviceName = prefs.getString(KEY_DEVICE_NAME, null)
                 ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim()
@@ -92,8 +103,8 @@ class SyncPreferences(context: Context) {
         private const val KEY_LAST_OK = "last_ok"
         private const val KEY_LAST_MESSAGE = "last_message"
 
-        const val DEFAULT_SERVER = ""
-        const val DEFAULT_TOKEN = ""
+        const val DEFAULT_SERVER = BuildConfig.SYNC_SERVER
+        const val DEFAULT_TOKEN = BuildConfig.SYNC_TOKEN
     }
 }
 
@@ -188,6 +199,47 @@ object SyncClient {
             )
         }.getOrElse { error ->
             SyncResult(false, "同步失败：${error.message ?: "网络异常"}")
+        }
+    }
+
+    /** 按当前手机号从服务器取回最新快照并覆盖本地账本。 */
+    suspend fun restoreLatest(context: Context): SyncResult = withContext(Dispatchers.IO) {
+        val config = SyncPreferences(context).load()
+        if (config.serverUrl.isBlank()) return@withContext SyncResult(false, "请先填写服务器地址")
+        if (config.deviceId.isBlank()) return@withContext SyncResult(false, "请先绑定手机号码")
+
+        runCatching {
+            val url = config.serverUrl.trimEnd('/') + "/api/backup/latest"
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer ${config.token}")
+                .header("X-Device-Id", config.deviceId)
+                .get()
+                .build()
+            http.newCall(request).execute().use { response ->
+                if (response.code == 404) {
+                    return@withContext SyncResult(false, "服务器上没有该手机号的备份")
+                }
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext SyncResult(false, "恢复失败：HTTP ${response.code}")
+                }
+                val ledger = JSONObject(body).optJSONObject("ledger")
+                    ?: return@withContext SyncResult(false, "备份内容为空")
+                val storage = LedgerStorage(context)
+                val restored = storage.importJson(ledger.toString())
+                    ?: return@withContext SyncResult(false, "备份格式无法识别")
+                if (restored.records.isEmpty() && restored.familyRecords.isEmpty() && restored.rules.isEmpty()) {
+                    return@withContext SyncResult(false, "备份里没有可恢复的数据")
+                }
+                storage.save(restored)
+                SyncResult(
+                    true,
+                    "已恢复 ${restored.records.size} 笔账单、${restored.familyRecords.size} 笔家庭账目"
+                )
+            }
+        }.getOrElse { error ->
+            SyncResult(false, "恢复失败：${error.message ?: "网络异常"}")
         }
     }
 }

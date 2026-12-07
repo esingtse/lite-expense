@@ -58,6 +58,42 @@ def device_summary() -> list:
     return result
 
 
+def mask_device(device: str) -> str:
+    if re.fullmatch(r"1[3-9]\d{9}", device):
+        return device[:3] + "****" + device[7:]
+    return device
+
+
+def latest_snapshot(device: str):
+    device_dir = os.path.join(DATA_DIR, device)
+    if not os.path.isdir(device_dir):
+        return None
+    newest = None
+    for root, _dirs, files in os.walk(device_dir):
+        for name in files:
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(root, name)
+            try:
+                mtime = os.path.getmtime(path)
+            except OSError:
+                continue
+            if newest is None or mtime > newest[0]:
+                newest = (mtime, path)
+    if newest is None:
+        return None
+    path = newest[1]
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            stored = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(stored, dict):
+        return None
+    relative = os.path.relpath(path, DATA_DIR).replace(os.sep, "/")
+    return relative, stored
+
+
 def cleanup(year_dir: str) -> int:
     files = sorted(
         (name for name in os.listdir(year_dir) if name.endswith(".json")),
@@ -175,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
                     f"<li>{y['year']} 年 · {y['files']} 份 · 最新 {y['latest'] or '-'}</li>"
                     for y in device["years"]
                 )
-                rows.append(f"<h3>{device['device']}</h3><ul>{years or '<li>暂无备份</li>'}</ul>")
+                rows.append(f"<h3>{mask_device(device['device'])}</h3><ul>{years or '<li>暂无备份</li>'}</ul>")
             html = (
                 "<!doctype html><meta charset='utf-8'><title>轻记账同步服务</title>"
                 "<style>body{font-family:system-ui;max-width:720px;margin:40px auto;padding:0 16px;"
@@ -202,6 +238,27 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "records": family.get("records", []),
                     "deleted": family.get("deleted", {}),
+                },
+            )
+        if path == "/api/backup/latest":
+            if not self._authorized():
+                return self._json(401, {"ok": False, "error": "invalid token"})
+            device = safe_name(self.headers.get("X-Device-Id", ""), "")
+            if not device:
+                return self._json(400, {"ok": False, "error": "missing device id"})
+            with LOCK:
+                latest = latest_snapshot(device)
+            if latest is None:
+                return self._json(404, {"ok": False, "error": "no backup"})
+            relative, stored = latest
+            return self._json(
+                200,
+                {
+                    "ok": True,
+                    "file": relative,
+                    "deviceName": stored.get("deviceName", ""),
+                    "receivedAt": stored.get("receivedAt", ""),
+                    "ledger": stored.get("ledger", {}),
                 },
             )
         return self._json(404, {"ok": False, "error": "not found"})

@@ -105,11 +105,13 @@ import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.CategoryAvatar
 import com.esing.jizhang.ui.components.CategoryEditorDialog
 import com.esing.jizhang.ui.components.ConfirmDialog
+import com.esing.jizhang.ui.components.PhoneBindingDialog
 import com.esing.jizhang.ui.components.SectionHeader
 import com.esing.jizhang.ui.components.SegmentedControl
 import com.esing.jizhang.ui.components.SoftCard
 import com.esing.jizhang.ui.theme.AllPalettes
 import com.esing.jizhang.ui.theme.AppTheme
+import com.esing.jizhang.util.UserIdentity
 import com.esing.jizhang.util.VoiceEngine
 import com.esing.jizhang.util.VoiceEnginePrefs
 import com.esing.jizhang.util.formatAmount
@@ -140,6 +142,9 @@ fun SettingsScreen(
     onSaveSyncConfig: (serverUrl: String, token: String) -> Unit,
     onToggleSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
+    phone: String?,
+    onChangePhone: (String) -> Unit,
+    onRestoreBackup: () -> Unit,
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
     onMessage: (String) -> Unit
@@ -160,6 +165,8 @@ fun SettingsScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
     var importSummary by remember { mutableStateOf<ImportSummary?>(null) }
     var showSyncDialog by remember { mutableStateOf(false) }
+    var showPhoneDialog by remember { mutableStateOf(false) }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
     var showBackgroundHelp by remember { mutableStateOf(false) }
     var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.get(context)) }
     var systemSpeechAvailable by remember {
@@ -761,6 +768,49 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "phone") {
+            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
+                SectionHeader("手机号码")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "用于设备识别和备份恢复",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            phone?.let { UserIdentity.masked(it) } ?: "未绑定",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink
+                        )
+                        Text(
+                            "卸载重装后输入同一号码可取回备份",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted
+                        )
+                    }
+                    TextButton(onClick = { showPhoneDialog = true }) {
+                        Text(
+                            if (phone == null) "绑定" else "更换",
+                            color = palette.brand
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = { showRestoreConfirm = true },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text("从服务器恢复最新备份", color = palette.brand)
+                }
+            }
+        }
+
         item(key = "sync") {
             SoftCard(
                 modifier = Modifier.padding(horizontal = 18.dp),
@@ -1044,6 +1094,35 @@ fun SettingsScreen(
                 }
             },
             containerColor = Color.White
+        )
+    }
+
+    if (showPhoneDialog) {
+        PhoneBindingDialog(
+            title = if (phone == null) "绑定手机号码" else "更换手机号码",
+            message = if (phone == null) {
+                "手机号用作设备标识。卸载重装或清除数据后，输入同一号码即可取回备份。"
+            } else {
+                "更换后，新备份会保存到新号码下；旧号码的备份仍保留在服务器上。"
+            },
+            confirmLabel = if (phone == null) "绑定" else "更换",
+            dismissible = true,
+            onDismiss = { showPhoneDialog = false },
+            onConfirm = {
+                onChangePhone(it)
+                showPhoneDialog = false
+            }
+        )
+    }
+
+    if (showRestoreConfirm) {
+        ConfirmDialog(
+            title = "从服务器恢复？",
+            message = "会用该手机号的最新备份覆盖本机的账单、家庭账本、定时规则和分类。",
+            confirmLabel = "恢复",
+            danger = true,
+            onDismiss = { showRestoreConfirm = false },
+            onConfirm = { onRestoreBackup() }
         )
     }
 

@@ -25,11 +25,13 @@ android {
         minSdk = 26
         targetSdk = 35
         // 每次发版必须递增 versionCode，并同步更新 versionName
-        versionCode = 25
-        versionName = "1.4.5"
+        versionCode = 28
+        versionName = "1.5.0"
         buildConfigField("String", "IFLYTEK_APP_ID", "\"${localValue("iflytek.appId")}\"")
         buildConfigField("String", "IFLYTEK_API_KEY", "\"${localValue("iflytek.apiKey")}\"")
         buildConfigField("String", "IFLYTEK_API_SECRET", "\"${localValue("iflytek.apiSecret")}\"")
+        buildConfigField("String", "SYNC_SERVER", "\"${localValue("sync.server")}\"")
+        buildConfigField("String", "SYNC_TOKEN", "\"${localValue("sync.token")}\"")
     }
 
     buildTypes {

@@ -4,12 +4,13 @@
 
 ## 规则
 
-- 按 `设备 ID / 年份` 分目录保存个人账本快照，不同设备互不覆盖。
+- 按 `手机号 / 年份` 分目录保存个人账本快照，不同手机号互不覆盖。
 - 家庭账本单独存放在 `data/family.json`，所有设备共用一份，同步时自动合并。
 - 每天 App 在 22:00 自动上传一次，也可在「我的 → 立即同步」手动触发。
-- 每个 `设备/年份` 目录只保留最近 **7 份**（对应近七天）。
+- 每个 `手机号/年份` 目录只保留最近 **7 份**（对应近七天）。
 - 所有写入先写临时文件再原子替换，避免半份 JSON。
 - 接口需要 Bearer Token；Token 在 `.env` 的 `SYNC_TOKEN` 里配置，App 端填同一个值。
+- 网页上手机号会打码显示（如 `138****8000`），目录仍按完整号码保存。
 
 ## 家庭账本合并规则
 
@@ -23,7 +24,7 @@
 ```
 data/
   family.json
-  <device-id>/
+  <手机号>/
     2026/
       ledger-20261207-220000.json
       ledger-20261208-220001.json
@@ -94,6 +95,23 @@ Content-Type: application/json
 ```
 
 返回同样的 `records` / `deleted`，客户端用它覆盖本地家庭账本。`GET /api/family` 可直接查看当前合并结果。
+
+### `GET /api/backup/latest`
+
+按请求头 `X-Device-Id`（手机号）返回该号码最新的完整快照，用于卸载重装后恢复：
+
+```http
+Authorization: Bearer <SYNC_TOKEN>
+X-Device-Id: 13800138000
+```
+
+返回：
+
+```json
+{"ok": true, "file": "13800138000/2026/ledger-....json", "receivedAt": "...", "deviceName": "...", "ledger": { ... }}
+```
+
+没有备份时返回 `404`。
 
 ## 修改 Token
 

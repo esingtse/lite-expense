@@ -3,6 +3,7 @@ package com.esing.jizhang.data
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.esing.jizhang.util.UserIdentity
 import com.esing.jizhang.util.roundMoney
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _syncConfig = MutableStateFlow(syncPrefs.load())
     private val _autoEnabled = MutableStateFlow(AutoBookkeepPrefs.isEnabled(application))
     private val _autoChannels = MutableStateFlow(AutoBookkeepPrefs.enabledChannels(application))
+    private val _phone = MutableStateFlow(UserIdentity.get(application))
 
     val state: StateFlow<LedgerState> = _state.asStateFlow()
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -39,6 +41,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     val syncConfig: StateFlow<SyncConfig> = _syncConfig.asStateFlow()
     val autoEnabled: StateFlow<Boolean> = _autoEnabled.asStateFlow()
     val autoChannels: StateFlow<Set<AutoChannel>> = _autoChannels.asStateFlow()
+    val phone: StateFlow<String?> = _phone.asStateFlow()
 
     init {
         val loaded = storage.load()
@@ -88,6 +91,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _syncConfig.value = syncPrefs.load()
         _autoEnabled.value = AutoBookkeepPrefs.isEnabled(getApplication())
         _autoChannels.value = AutoBookkeepPrefs.enabledChannels(getApplication())
+        _phone.value = UserIdentity.get(getApplication())
     }
 
     /** 把通知监听服务积攒的支付宝账单并入账本，合并后清空待处理队列。 */
@@ -223,6 +227,52 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             syncPrefs.saveStatus(status)
             _syncStatus.value = status
             refresh()
+            _messages.tryEmit(result.message)
+        }
+    }
+
+    fun bindPhone(raw: String) {
+        val normalized = UserIdentity.normalize(raw)
+        if (!UserIdentity.isValid(normalized)) {
+            _messages.tryEmit("请输入正确的 11 位手机号码")
+            return
+        }
+
+        val firstBind = UserIdentity.get(getApplication()) == null
+        UserIdentity.set(getApplication(), normalized)
+        _phone.value = normalized
+        val current = syncPrefs.load()
+        syncPrefs.save(current.copy(deviceId = normalized))
+        _syncConfig.value = syncPrefs.load()
+
+        if (firstBind && !current.enabled && current.serverUrl.isNotBlank()) {
+            val enabled = syncPrefs.load().copy(enabled = true)
+            syncPrefs.save(enabled)
+            _syncConfig.value = enabled
+            SyncScheduler.schedule(getApplication())
+        }
+
+        val local = storage.load()
+        val empty = local.records.isEmpty() && local.rules.isEmpty() &&
+            local.familyRecords.isEmpty() && local.categories.none { it.custom }
+        if (firstBind && empty) {
+            viewModelScope.launch {
+                _messages.tryEmit("正在查找 ${UserIdentity.masked(normalized)} 的备份…")
+                val result = SyncClient.restoreLatest(getApplication())
+                if (result.ok) refresh()
+                _messages.tryEmit(result.message)
+            }
+        } else {
+            _messages.tryEmit("手机号已绑定：${UserIdentity.masked(normalized)}")
+            if (current.serverUrl.isNotBlank()) syncNow()
+        }
+    }
+
+    fun restoreBackup() {
+        viewModelScope.launch {
+            _messages.tryEmit("正在从服务器恢复备份…")
+            val result = SyncClient.restoreLatest(getApplication())
+            if (result.ok) refresh()
             _messages.tryEmit(result.message)
         }
     }

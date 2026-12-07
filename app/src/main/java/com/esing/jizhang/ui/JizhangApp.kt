@@ -66,6 +66,7 @@ import com.esing.jizhang.data.LedgerViewModel
 import com.esing.jizhang.data.RecordSort
 import com.esing.jizhang.data.RecurringRule
 import com.esing.jizhang.ui.components.ConfirmDialog
+import com.esing.jizhang.ui.components.PhoneBindingDialog
 import com.esing.jizhang.ui.components.QuickAmountEditor
 import com.esing.jizhang.ui.components.RecordActionSheet
 import com.esing.jizhang.ui.screens.AddRecordScreen
@@ -111,6 +112,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     val syncConfig by viewModel.syncConfig.collectAsStateWithLifecycle()
     val autoEnabled by viewModel.autoEnabled.collectAsStateWithLifecycle()
     val autoChannels by viewModel.autoChannels.collectAsStateWithLifecycle()
+    val phone by viewModel.phone.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var monthKey by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
@@ -250,6 +252,9 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onSaveSyncConfig = viewModel::saveSyncConfig,
                             onToggleSync = viewModel::setSyncEnabled,
                             onSyncNow = viewModel::syncNow,
+                            phone = phone,
+                            onChangePhone = viewModel::bindPhone,
+                            onRestoreBackup = viewModel::restoreBackup,
                             onAutoBookkeepChange = viewModel::setAutoBookkeep,
                             onAutoChannelChange = viewModel::setAutoChannel,
                             onMessage = ::showMessage
@@ -377,6 +382,17 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             quickEdit = null
                             editor = EditorState(record = record)
                         }
+                    )
+                }
+
+                if (phone == null) {
+                    PhoneBindingDialog(
+                        title = "绑定手机号码",
+                        message = "手机号用作设备标识。卸载重装或清除数据后，输入同一号码即可取回备份。",
+                        confirmLabel = "绑定并继续",
+                        dismissible = false,
+                        onDismiss = {},
+                        onConfirm = viewModel::bindPhone
                     )
                 }
             }
