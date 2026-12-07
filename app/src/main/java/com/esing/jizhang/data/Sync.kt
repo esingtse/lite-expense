@@ -117,8 +117,9 @@ object SyncClient {
             val storage = LedgerStorage(context)
             val materialized = RecurringEngine.materialize(storage.load(), LocalDate.now())
             if (materialized.created > 0) storage.save(materialized.state)
+            val state = materialized.state
 
-            val ledger = JSONObject(storage.exportJson(materialized.state))
+            val ledger = JSONObject(storage.exportJson(state))
             val payload = JSONObject().apply {
                 put("deviceId", config.deviceId)
                 put("deviceName", config.deviceName)
@@ -133,15 +134,58 @@ object SyncClient {
                 .post(payload.toString().toRequestBody(jsonType))
                 .build()
 
-            http.newCall(request).execute().use { response ->
+            val saved = http.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return@use SyncResult(false, "同步失败：HTTP ${response.code}")
+                    return@withContext SyncResult(false, "同步失败：HTTP ${response.code}")
                 }
-                val info = runCatching { JSONObject(body) }.getOrNull()
-                val saved = info?.optString("file").orEmpty()
-                SyncResult(true, if (saved.isNotBlank()) "已同步到 $saved" else "同步成功")
+                runCatching { JSONObject(body) }.getOrNull()?.optString("file").orEmpty()
             }
+
+            val familyMessage = runCatching {
+                val familyUrl = config.serverUrl.trimEnd('/') + "/api/family"
+                val familyRequest = Request.Builder()
+                    .url(familyUrl)
+                    .header("Authorization", "Bearer ${config.token}")
+                    .header("X-Device-Id", config.deviceId)
+                    .post(
+                        FamilySyncCodec.encode(state.familyRecords, state.familyDeleted)
+                            .toString()
+                            .toRequestBody(jsonType)
+                    )
+                    .build()
+                http.newCall(familyRequest).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    val remote = FamilySyncCodec.decode(JSONObject(body))
+                    // 上传期间本地可能又有改动，合并时以磁盘上的最新状态为准
+                    val latest = storage.load()
+                    val merged = FamilyMerge.merge(
+                        localRecords = latest.familyRecords,
+                        localDeleted = latest.familyDeleted,
+                        remoteRecords = remote.records,
+                        remoteDeleted = remote.deleted
+                    )
+                    storage.save(
+                        latest.copy(
+                            familyRecords = merged.records,
+                            familyDeleted = merged.deleted
+                        )
+                    )
+                    "家庭账本已同步 ${merged.records.size} 笔"
+                }
+            }.getOrElse { error ->
+                "家庭账本同步失败：${error.message ?: "网络异常"}"
+            }
+
+            SyncResult(
+                true,
+                buildString {
+                    append(if (saved.isNotBlank()) "已同步到 $saved" else "同步成功")
+                    append(" · ")
+                    append(familyMessage)
+                }
+            )
         }.getOrElse { error ->
             SyncResult(false, "同步失败：${error.message ?: "网络异常"}")
         }

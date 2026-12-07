@@ -145,6 +145,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         val name = FamilyCategories.normalize(type, category)
         if (amount <= 0) return
+        val now = System.currentTimeMillis()
         val record = FamilyRecord(
             id = "f-" + UUID.randomUUID().toString().take(12),
             type = type,
@@ -152,7 +153,8 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             category = name,
             note = note.trim(),
             date = date,
-            createdAt = System.currentTimeMillis()
+            createdAt = now,
+            updatedAt = now
         )
         commit(_state.value.copy(familyRecords = _state.value.familyRecords + record), "已记入家庭账本")
     }
@@ -164,7 +166,8 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 record.copy(
                     amount = roundMoney(record.amount),
                     category = FamilyCategories.normalize(record.type, record.category),
-                    note = record.note.trim()
+                    note = record.note.trim(),
+                    updatedAt = System.currentTimeMillis()
                 )
             } else {
                 it
@@ -175,7 +178,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteFamilyRecord(recordId: String) {
         commit(
-            _state.value.copy(familyRecords = _state.value.familyRecords.filterNot { it.id == recordId }),
+            _state.value.copy(
+                familyRecords = _state.value.familyRecords.filterNot { it.id == recordId },
+                familyDeleted = _state.value.familyDeleted + (recordId to System.currentTimeMillis())
+            ),
             "已删除家庭账目"
         )
     }
@@ -216,6 +222,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             )
             syncPrefs.saveStatus(status)
             _syncStatus.value = status
+            refresh()
             _messages.tryEmit(result.message)
         }
     }
@@ -346,6 +353,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 categories = Defaults.categories,
                 rules = emptyList(),
                 familyRecords = state.familyRecords,
+                familyDeleted = state.familyDeleted,
                 theme = state.theme
             ),
             "数据已清空"

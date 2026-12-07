@@ -71,6 +71,74 @@ def cleanup(year_dir: str) -> int:
     return min(len(files), KEEP_FILES)
 
 
+FAMILY_FILE = os.path.join(DATA_DIR, "family.json")
+
+
+def _record_time(record: dict) -> int:
+    try:
+        return int(record.get("updatedAt") or record.get("createdAt") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def merge_family(existing: dict, incoming: dict) -> dict:
+    records = {}
+    for source in (existing.get("records"), incoming.get("records")):
+        if not isinstance(source, list):
+            continue
+        for record in source:
+            if not isinstance(record, dict):
+                continue
+            record_id = str(record.get("id", ""))[:64]
+            if not record_id:
+                continue
+            current = records.get(record_id)
+            if current is None or _record_time(record) > _record_time(current):
+                records[record_id] = record
+
+    deleted = {}
+    for source in (existing.get("deleted"), incoming.get("deleted")):
+        if not isinstance(source, dict):
+            continue
+        for record_id, value in source.items():
+            record_id = str(record_id)[:64]
+            try:
+                stamp = int(value)
+            except (TypeError, ValueError):
+                continue
+            if record_id and stamp > deleted.get(record_id, 0):
+                deleted[record_id] = stamp
+
+    kept = [
+        record
+        for record_id, record in records.items()
+        if deleted.get(record_id, 0) < _record_time(record)
+    ]
+    kept.sort(key=lambda item: (str(item.get("date", "")), _record_time(item)))
+    return {"records": kept, "deleted": deleted}
+
+
+def load_family() -> dict:
+    try:
+        with open(FAMILY_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"records": [], "deleted": {}}
+
+
+def save_family(data: dict) -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    temp = FAMILY_FILE + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=2)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp, FAMILY_FILE)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "JizhangSync/1.0"
     protocol_version = "HTTP/1.1"
@@ -114,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 "color:#1b2430}code{background:#f2f4f7;padding:2px 6px;border-radius:6px}</style>"
                 "<h1>轻记账同步服务</h1>"
                 f"<p>运行中 · 保留最近 <b>{KEEP_FILES}</b> 份 · 数据目录 <code>{DATA_DIR}</code></p>"
+                f"<p>家庭账本：<b>{len(load_family().get('records', []))}</b> 笔（跨设备合并）</p>"
                 "<p>接口：<code>POST /api/sync</code>（需要 Bearer 令牌）</p>"
                 f"{''.join(rows) or '<p>还没有任何设备同步过。</p>'}"
             )
@@ -122,10 +191,24 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authorized():
                 return self._json(401, {"ok": False, "error": "invalid token"})
             return self._json(200, {"ok": True, "devices": device_summary()})
+        if path == "/api/family":
+            if not self._authorized():
+                return self._json(401, {"ok": False, "error": "invalid token"})
+            with LOCK:
+                family = load_family()
+            return self._json(
+                200,
+                {
+                    "ok": True,
+                    "records": family.get("records", []),
+                    "deleted": family.get("deleted", {}),
+                },
+            )
         return self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/sync":
+        path = urlparse(self.path).path
+        if path not in ("/api/sync", "/api/family"):
             return self._json(404, {"ok": False, "error": "not found"})
         if not self._authorized():
             return self._json(401, {"ok": False, "error": "invalid token"})
@@ -139,11 +222,35 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            ledger = payload["ledger"]
-            if not isinstance(ledger, dict):
-                raise ValueError("ledger must be object")
+            if not isinstance(payload, dict):
+                raise ValueError("payload must be object")
         except Exception as error:
             return self._json(400, {"ok": False, "error": f"invalid json: {error}"})
+
+        if path == "/api/family":
+            incoming = {
+                "records": payload.get("records", []),
+                "deleted": payload.get("deleted", {}),
+            }
+            if not isinstance(incoming["records"], list) or not isinstance(incoming["deleted"], dict):
+                return self._json(400, {"ok": False, "error": "invalid family payload"})
+            with LOCK:
+                merged = merge_family(load_family(), incoming)
+                save_family(merged)
+            print(f"[{iso_now()}] family synced ({len(merged['records'])} records)", flush=True)
+            return self._json(
+                200,
+                {
+                    "ok": True,
+                    "records": merged["records"],
+                    "deleted": merged["deleted"],
+                    "receivedAt": iso_now(),
+                },
+            )
+
+        ledger = payload.get("ledger")
+        if not isinstance(ledger, dict):
+            return self._json(400, {"ok": False, "error": "invalid json: ledger must be object"})
 
         device = safe_name(
             self.headers.get("X-Device-Id", "") or str(payload.get("deviceId", "")),

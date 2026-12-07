@@ -86,6 +86,7 @@ class LedgerStorage(context: Context) {
         val familyRecords = parseArray(root.optJSONArray("familyRecords")) { obj ->
             val date = runCatching { LocalDate.parse(obj.getString("date")) }.getOrNull()
                 ?: return@parseArray null
+            val created = obj.optLong("createdAt", 0L)
             FamilyRecord(
                 id = obj.getString("id"),
                 type = parseType(obj.optString("type")),
@@ -93,15 +94,25 @@ class LedgerStorage(context: Context) {
                 category = obj.optString("category"),
                 note = obj.optString("note"),
                 date = date,
-                createdAt = obj.optLong("createdAt", 0L)
+                createdAt = created,
+                updatedAt = obj.optLong("updatedAt", created)
             )
         }.filter { it.amount > 0 }
+
+        val familyDeleted = mutableMapOf<String, Long>()
+        root.optJSONObject("familyDeleted")?.let { obj ->
+            obj.keys().forEach { key ->
+                val time = obj.optLong(key, 0L)
+                if (key.isNotBlank() && time > 0) familyDeleted[key] = time
+            }
+        }
 
         return LedgerState(
             records = records,
             categories = categories,
             rules = rules,
             familyRecords = familyRecords,
+            familyDeleted = familyDeleted,
             theme = theme
         )
     }
@@ -180,8 +191,12 @@ class LedgerStorage(context: Context) {
                         put("note", record.note)
                         put("date", record.date.toString())
                         put("createdAt", record.createdAt)
+                        put("updatedAt", record.updatedAt)
                     })
                 }
+            })
+            put("familyDeleted", JSONObject().apply {
+                familyDeleted.forEach { (id, time) -> put(id, time) }
             })
         }
     }

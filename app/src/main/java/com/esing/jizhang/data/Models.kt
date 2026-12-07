@@ -67,7 +67,9 @@ data class FamilyRecord(
     val category: String,
     val note: String,
     val date: LocalDate,
-    val createdAt: Long
+    val createdAt: Long,
+    /** 最后修改时间，用于跨设备合并时判断新旧；老数据默认等于创建时间。 */
+    val updatedAt: Long = createdAt
 )
 
 data class RecurringRule(
@@ -89,5 +91,7 @@ data class LedgerState(
     val categories: List<Category> = Defaults.categories,
     val rules: List<RecurringRule> = emptyList(),
     val familyRecords: List<FamilyRecord> = emptyList(),
+    /** 家庭账目的删除墓碑：记录 ID -> 删除时间，跨设备同步时避免已删记录被旧数据带回。 */
+    val familyDeleted: Map<String, Long> = emptyMap(),
     val theme: ThemeKey = ThemeKey.MINT
 )
