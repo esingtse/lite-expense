@@ -1225,16 +1225,14 @@ private fun CategoryChip(
 ) {
     val palette = AppTheme.colors
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(enabled = category.custom, onClick = onClick)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFFF6F8FA))
+                .clickable(enabled = category.custom, onClick = onClick)
         )
         Row(
             modifier = Modifier
