@@ -2,7 +2,7 @@
 
 一个本地优先、原生 Android 的记账 App，使用 Kotlin + Jetpack Compose 开发。账本默认只保存在手机，开启同步后可每天备份到自己的服务器。
 
-当前版本：**1.4.1**（`versionCode 21`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
+当前版本：**1.4.3**（`versionCode 23`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
 
 ## 功能
 
@@ -12,7 +12,7 @@
 - **沉浸式全屏**：界面绘制到状态栏下方，首页顶部渐变延伸到状态栏，状态栏图标随页面明暗自动切换，没有白色留白。
 - **长按操作**：长按任意账单弹出「修改 / 删除」面板，删除前二次确认。
 - **点击金额快速修改**：点击账单右侧金额，背景整体压暗，当前账单浮层保留，弹出支持 `+`、`-` 的数字键盘，计算后直接保存；也可从面板进入完整编辑。
-- **语音记账**：记账页底部保存按钮左侧的麦克风，使用讯飞 WebSocket 在线听写。说出「午餐三十五块五」「打车28元」「昨天买衣服399」等，自动解析金额、分类、收支类型和日期（默认今天）；需要联网，首次使用会请求录音权限。
+- **语音记账**：记账页底部保存按钮右侧的麦克风，按住说话、松开结束。默认使用系统语音识别（安装「Speech Services by Google」后可用），也可在「我的 → 语音识别」切换到讯飞在线；系统识别不可用时自动回落到已配置的讯飞。说出「午餐三十五块五」「打车28元」「昨天买衣服399」等，自动解析金额、分类、收支类型和日期（默认今天）；首次使用会请求录音权限。
 - **计算器金额**：金额支持 `+`、`-`（同时支持 `×`、`÷`）实时运算，最多两位小数，保存时自动取两位。
 - **备注与日期**：支持备注；日期默认今天，点击日期展开可翻月的日历，点选后立即回填当前月份日期。
 - **图表**：
@@ -66,13 +66,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 sdk.dir=C\:\\Users\\你的用户名\\AppData\\Local\\Android\\Sdk
 ```
 
-语音识别使用讯飞 WebSocket，密钥不提交到仓库。需要语音功能时，在 `local.properties` 追加：
+语音识别默认走系统 `SpeechRecognizer`，不产生调用费用；系统识别不可用时自动回落到讯飞在线。讯飞密钥不提交到仓库，需要时在 `local.properties` 追加：
 
 ```properties
 iflytek.appId=你的APPID
 iflytek.apiKey=你的APIKey
 iflytek.apiSecret=你的APISecret
 ```
+
+系统语音需要设备上有可用的识别服务。测试机（OnePlus / ColorOS）安装「Speech Services by Google」后可用，并需在系统设置里给该应用授予麦克风权限。
 
 构建产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 

@@ -30,7 +30,7 @@ class IFlytekIatClient(
     private val onPartial: (String) -> Unit,
     private val onFinal: (String) -> Unit,
     private val onError: (String) -> Unit
-) {
+) : VoiceRecognizer {
     companion object {
         private const val TAG = "IFlytekIat"
         private const val HOST = "iat-api.xfyun.cn"
@@ -48,7 +48,7 @@ class IFlytekIatClient(
     @Volatile private var finalDelivered = false
     private var firstFrame = true
 
-    fun start() {
+    override fun start() {
         val url = try {
             buildUrl()
         } catch (e: Exception) {
@@ -82,7 +82,7 @@ class IFlytekIatClient(
     }
 
     /** 用户主动结束时发送最后一帧，等待服务端返回最终结果。 */
-    fun finish() {
+    override fun finish() {
         if (stopped) return
         stopRecording()
         val socket = webSocket ?: return
@@ -98,7 +98,7 @@ class IFlytekIatClient(
         )
     }
 
-    fun stop() {
+    override fun stop() {
         stopped = true
         stopRecording()
         runCatching { webSocket?.close(1000, "close") }

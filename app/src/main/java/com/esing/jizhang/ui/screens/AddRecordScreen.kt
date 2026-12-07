@@ -1,8 +1,21 @@
 package com.esing.jizhang.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +23,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +62,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +73,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.LedgerRecord
 import com.esing.jizhang.data.TxType
@@ -80,14 +98,19 @@ import com.esing.jizhang.ui.components.CategoryEditorDialog
 import com.esing.jizhang.ui.components.ConfirmDialog
 import com.esing.jizhang.ui.components.SegmentedControl
 import com.esing.jizhang.ui.components.SheetCloseButton
-import com.esing.jizhang.ui.components.VoiceInputDialog
 import com.esing.jizhang.ui.theme.AppTheme
 import com.esing.jizhang.util.Calculator
+import com.esing.jizhang.util.IFlytekIatClient
+import com.esing.jizhang.util.SystemSpeechRecognizerClient
+import com.esing.jizhang.util.VoiceEngine
+import com.esing.jizhang.util.VoiceEnginePrefs
 import com.esing.jizhang.util.VoiceParser
+import com.esing.jizhang.util.VoiceRecognizer
 import com.esing.jizhang.util.editableAmount
 import com.esing.jizhang.util.formatAmount
 import com.esing.jizhang.util.roundMoney
 import com.esing.jizhang.util.weekdayTitle
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
@@ -119,14 +142,27 @@ fun AddRecordScreen(
     var showCalendar by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showVoice by remember { mutableStateOf(false) }
+    var voiceActive by remember { mutableStateOf(false) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voiceFinishing by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf("") }
+    var voiceStartedAt by remember { mutableStateOf(0L) }
     var error by remember { mutableStateOf<String?>(null) }
     var justEvaluated by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val expressionScroll = rememberScrollState()
+    val voiceClientRef = remember { mutableStateOf<VoiceRecognizer?>(null) }
+    val voiceHandler = remember { Handler(Looper.getMainLooper()) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+    val voicePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "需要麦克风权限才能语音记账", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     fun applyVoiceText(spokenRaw: String) {
         val spoken = spokenRaw.trim()
@@ -155,6 +191,129 @@ fun AddRecordScreen(
             "已识别：${parsed.type.label} · $categoryName · ¥${formatAmount(parsed.amount)}",
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    fun resetVoiceUi() {
+        voiceActive = false
+        voiceListening = false
+        voiceFinishing = false
+        voicePartial = ""
+    }
+
+    fun cancelVoiceHold() {
+        val client = voiceClientRef.value
+        voiceClientRef.value = null
+        client?.stop()
+        resetVoiceUi()
+    }
+
+    fun startVoiceHold() {
+        if (voiceActive || voiceFinishing) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            Toast.makeText(context, "请授权麦克风后按住说话", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val engine = VoiceEnginePrefs.get(context)
+        if (engine == VoiceEngine.IFLYTEK && !VoiceEnginePrefs.isIFlytekConfigured()) {
+            Toast.makeText(
+                context,
+                "讯飞密钥未配置，请在「我的 → 语音识别」切换到系统语音",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        voiceActive = true
+        voiceListening = false
+        voiceFinishing = false
+        voicePartial = ""
+        voiceStartedAt = SystemClock.elapsedRealtime()
+
+        val ready: () -> Unit = {
+            voiceHandler.post {
+                if (voiceActive) voiceListening = true
+            }
+        }
+        val partial: (String) -> Unit = { text ->
+            voiceHandler.post {
+                if (voiceActive) voicePartial = text
+            }
+        }
+        val final: (String) -> Unit = { text ->
+            voiceHandler.post {
+                if (voiceActive) {
+                    val client = voiceClientRef.value
+                    voiceClientRef.value = null
+                    client?.stop()
+                    resetVoiceUi()
+                    applyVoiceText(text)
+                }
+            }
+        }
+        val onError: (String) -> Unit = { message ->
+            voiceHandler.post {
+                if (voiceActive) {
+                    val client = voiceClientRef.value
+                    voiceClientRef.value = null
+                    client?.stop()
+                    resetVoiceUi()
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        val client: VoiceRecognizer = when (engine) {
+            VoiceEngine.SYSTEM -> SystemSpeechRecognizerClient(
+                context = context,
+                onReady = ready,
+                onPartial = partial,
+                onFinal = final,
+                onError = onError
+            )
+            VoiceEngine.IFLYTEK -> IFlytekIatClient(
+                onReady = ready,
+                onPartial = partial,
+                onFinal = final,
+                onError = onError
+            )
+        }
+        voiceClientRef.value = client
+        client.start()
+    }
+
+    fun finishVoiceHold() {
+        if (!voiceActive) return
+        val elapsed = SystemClock.elapsedRealtime() - voiceStartedAt
+        if (elapsed < 350) {
+            cancelVoiceHold()
+            Toast.makeText(context, "请按住说话，松开结束", Toast.LENGTH_SHORT).show()
+            return
+        }
+        voiceFinishing = true
+        voiceListening = false
+        voiceClientRef.value?.finish()
+    }
+
+    LaunchedEffect(voiceFinishing) {
+        if (!voiceFinishing) return@LaunchedEffect
+        delay(8000)
+        if (voiceFinishing) {
+            cancelVoiceHold()
+            Toast.makeText(context, "识别超时，请重试", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceClientRef.value?.stop()
+            voiceClientRef.value = null
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -542,7 +701,18 @@ fun AddRecordScreen(
                 },
                 onEquals = ::evaluateNow,
                 onSave = ::save,
-                onVoice = if (initial == null) ({ showVoice = true }) else null
+                onVoiceStart = if (initial == null) ::startVoiceHold else null,
+                onVoiceEnd = if (initial == null) ::finishVoiceHold else null,
+                onVoiceCancel = if (initial == null) ::cancelVoiceHold else null,
+                voiceActive = voiceActive
+            )
+        }
+
+        if (voiceActive) {
+            VoiceHoldOverlay(
+                listening = voiceListening,
+                finishing = voiceFinishing,
+                partial = voicePartial
             )
         }
     }
@@ -573,12 +743,6 @@ fun AddRecordScreen(
         )
     }
 
-    if (showVoice) {
-        VoiceInputDialog(
-            onDismiss = { showVoice = false },
-            onRecognized = ::applyVoiceText
-        )
-    }
 }
 
 @Composable
@@ -727,7 +891,10 @@ private fun KeypadPanel(
     onClear: () -> Unit,
     onEquals: () -> Unit,
     onSave: () -> Unit,
-    onVoice: (() -> Unit)? = null
+    onVoiceStart: (() -> Unit)? = null,
+    onVoiceEnd: (() -> Unit)? = null,
+    onVoiceCancel: (() -> Unit)? = null,
+    voiceActive: Boolean = false
 ) {
     val palette = AppTheme.colors
     val value = Calculator.evaluate(Calculator.trimTrailingOperators(expression))
@@ -779,19 +946,26 @@ private fun KeypadPanel(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                if (onVoice != null) {
+                if (onVoiceStart != null && onVoiceEnd != null && onVoiceCancel != null) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(palette.brandSoft)
-                            .clickable(onClick = onVoice),
+                            .background(if (voiceActive) palette.brand else palette.brandSoft)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = {
+                                        onVoiceStart()
+                                        if (tryAwaitRelease()) onVoiceEnd() else onVoiceCancel()
+                                    }
+                                )
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.Mic,
-                            contentDescription = "语音记账",
-                            tint = palette.brand,
+                            contentDescription = "按住说话",
+                            tint = if (voiceActive) Color.White else palette.brand,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -807,6 +981,82 @@ private fun buildExpressionText(display: String, operatorColor: Color, numberCol
         when (char) {
             '+', '-', '×', '÷' -> withStyle(SpanStyle(color = operatorColor)) { append(char) }
             else -> withStyle(SpanStyle(color = numberColor)) { append(char) }
+        }
+    }
+}
+
+@Composable
+private fun VoiceHoldOverlay(
+    listening: Boolean,
+    finishing: Boolean,
+    partial: String
+) {
+    val palette = AppTheme.colors
+    val pulse = rememberInfiniteTransition(label = "voice-pulse")
+    val scale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = if (finishing) 1f else 1.16f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "voice-pulse-scale"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x66000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 40.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color.White)
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .background(palette.brand.copy(alpha = if (finishing) 0.1f else 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = null,
+                    tint = palette.brand,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                when {
+                    finishing -> "正在识别…"
+                    listening -> "正在聆听…"
+                    else -> "准备中…"
+                },
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.ink
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                partial.ifBlank {
+                    if (finishing) "已结束录音，马上出结果" else "请说话，松开结束"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (partial.isBlank()) palette.muted else palette.ink,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                modifier = Modifier.widthIn(max = 260.dp)
+            )
         }
     }
 }

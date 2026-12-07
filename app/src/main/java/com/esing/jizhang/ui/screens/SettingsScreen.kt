@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -109,6 +110,8 @@ import com.esing.jizhang.ui.components.SegmentedControl
 import com.esing.jizhang.ui.components.SoftCard
 import com.esing.jizhang.ui.theme.AllPalettes
 import com.esing.jizhang.ui.theme.AppTheme
+import com.esing.jizhang.util.VoiceEngine
+import com.esing.jizhang.util.VoiceEnginePrefs
 import com.esing.jizhang.util.formatAmount
 import java.time.Instant
 import java.time.LocalDate
@@ -158,6 +161,10 @@ fun SettingsScreen(
     var importSummary by remember { mutableStateOf<ImportSummary?>(null) }
     var showSyncDialog by remember { mutableStateOf(false) }
     var showBackgroundHelp by remember { mutableStateOf(false) }
+    var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.get(context)) }
+    var systemSpeechAvailable by remember {
+        mutableStateOf(SpeechRecognizer.isRecognitionAvailable(context))
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasNotificationAccess by remember {
@@ -174,6 +181,7 @@ fun SettingsScreen(
                     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
                 hasSmsPermission = checkSmsPermission(context)
                 hasBatteryExemption = checkBatteryExemption(context)
+                systemSpeechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -698,6 +706,58 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
+            }
+        }
+
+        item(key = "voice") {
+            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
+                SectionHeader("语音识别")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "选择记账时使用的语音引擎",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+                Spacer(Modifier.height(12.dp))
+                SegmentedControl(
+                    options = VoiceEngine.entries,
+                    selected = voiceEngine,
+                    onSelect = { engine ->
+                        voiceEngine = engine
+                        VoiceEnginePrefs.set(context, engine)
+                        onMessage(
+                            if (engine == VoiceEngine.SYSTEM) {
+                                "已切换到系统语音"
+                            } else {
+                                "已切换到讯飞在线"
+                            }
+                        )
+                    },
+                    label = { it.label }
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    when (voiceEngine) {
+                        VoiceEngine.SYSTEM -> if (systemSpeechAvailable) {
+                            "使用手机自带的语音识别服务，免费，不需要密钥。识别效果取决于手机上的 Google/厂商引擎。"
+                        } else {
+                            "这台手机没有检测到可用的系统语音识别服务，建议切换到讯飞在线。"
+                        }
+                        VoiceEngine.IFLYTEK -> if (VoiceEnginePrefs.isIFlytekConfigured()) {
+                            "使用讯飞在线听写，需要联网。密钥只保存在本机，不会提交到仓库。"
+                        } else {
+                            "未配置讯飞密钥。请在 local.properties 中设置 iflytek.appId/apiKey/apiSecret 后重新打包。"
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (
+                        voiceEngine == VoiceEngine.SYSTEM && !systemSpeechAvailable
+                    ) {
+                        Color(0xFFB4690E)
+                    } else {
+                        palette.muted
+                    }
+                )
             }
         }
 
