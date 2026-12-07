@@ -53,7 +53,7 @@ object RecurringEngine {
                 guard++
             }
             rulesChanged = true
-            rule.copy(lastGenerated = today)
+            rule.copy(lastGenerated = today, updatedAt = nowMillis)
         }
 
         if (newRecords.isEmpty() && !rulesChanged) return MaterializeResult(state, 0)

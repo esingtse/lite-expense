@@ -38,7 +38,8 @@ class LedgerStorage(context: Context) {
                 emoji = obj.optString("emoji", "🧾"),
                 type = parseType(obj.optString("type")),
                 custom = obj.optBoolean("custom", false),
-                createdAt = obj.optLong("createdAt", 0L)
+                createdAt = obj.optLong("createdAt", 0L),
+                updatedAt = obj.optLong("updatedAt", obj.optLong("createdAt", 0L))
             )
         }.ifEmpty { Defaults.categories }
 
@@ -76,7 +77,8 @@ class LedgerStorage(context: Context) {
                 weeklyDay = obj.optInt("weeklyDay", 1).coerceIn(1, 7),
                 startDate = start,
                 enabled = obj.optBoolean("enabled", true),
-                lastGenerated = last
+                lastGenerated = last,
+                updatedAt = obj.optLong("updatedAt", 0L)
             )
         }.filter { it.amount > 0 }
 
@@ -99,22 +101,27 @@ class LedgerStorage(context: Context) {
             )
         }.filter { it.amount > 0 }
 
-        val familyDeleted = mutableMapOf<String, Long>()
-        root.optJSONObject("familyDeleted")?.let { obj ->
-            obj.keys().forEach { key ->
-                val time = obj.optLong(key, 0L)
-                if (key.isNotBlank() && time > 0) familyDeleted[key] = time
-            }
-        }
-
         return LedgerState(
             records = records,
             categories = categories,
             rules = rules,
             familyRecords = familyRecords,
-            familyDeleted = familyDeleted,
+            familyDeleted = parseDeleted(root, "familyDeleted"),
+            rulesDeleted = parseDeleted(root, "rulesDeleted"),
+            categoriesDeleted = parseDeleted(root, "categoriesDeleted"),
             theme = theme
         )
+    }
+
+    private fun parseDeleted(root: JSONObject, key: String): Map<String, Long> {
+        val result = mutableMapOf<String, Long>()
+        root.optJSONObject(key)?.let { obj ->
+            obj.keys().forEach { id ->
+                val time = obj.optLong(id, 0L)
+                if (id.isNotBlank() && time > 0) result[id] = time
+            }
+        }
+        return result
     }
 
     /** 导出完整账本 JSON，用于本地同步快照。 */
@@ -147,6 +154,7 @@ class LedgerStorage(context: Context) {
                         put("type", category.type.name)
                         put("custom", category.custom)
                         put("createdAt", category.createdAt)
+                        put("updatedAt", category.updatedAt)
                     })
                 }
             })
@@ -178,6 +186,7 @@ class LedgerStorage(context: Context) {
                         put("startDate", rule.startDate.toString())
                         put("enabled", rule.enabled)
                         rule.lastGenerated?.let { put("lastGenerated", it.toString()) }
+                        put("updatedAt", rule.updatedAt)
                     })
                 }
             })
@@ -197,6 +206,12 @@ class LedgerStorage(context: Context) {
             })
             put("familyDeleted", JSONObject().apply {
                 familyDeleted.forEach { (id, time) -> put(id, time) }
+            })
+            put("rulesDeleted", JSONObject().apply {
+                rulesDeleted.forEach { (id, time) -> put(id, time) }
+            })
+            put("categoriesDeleted", JSONObject().apply {
+                categoriesDeleted.forEach { (id, time) -> put(id, time) }
             })
         }
     }

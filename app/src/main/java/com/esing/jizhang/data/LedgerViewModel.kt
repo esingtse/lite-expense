@@ -261,14 +261,20 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         ?: return
 
         val state = _state.value
+        val now = System.currentTimeMillis()
         commit(
             state.copy(
                 categories = state.categories.filterNot { it.id == categoryId },
+                categoriesDeleted = state.categoriesDeleted + (categoryId to now),
                 records = state.records.map {
                     if (it.categoryId == categoryId) it.copy(categoryId = fallback.id) else it
                 },
                 rules = state.rules.map {
-                    if (it.categoryId == categoryId) it.copy(categoryId = fallback.id) else it
+                    if (it.categoryId == categoryId) {
+                        it.copy(categoryId = fallback.id, updatedAt = now)
+                    } else {
+                        it
+                    }
                 }
             ),
             "已删除分类，相关账单归入「${fallback.name}」"
@@ -277,10 +283,18 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveRule(rule: RecurringRule) {
         val state = _state.value
+        val now = System.currentTimeMillis()
+        val stamped = rule.copy(updatedAt = now)
         val withRule = if (state.rules.any { it.id == rule.id }) {
-            state.copy(rules = state.rules.map { if (it.id == rule.id) rule else it })
+            state.copy(
+                rules = state.rules.map { if (it.id == rule.id) stamped else it },
+                rulesDeleted = state.rulesDeleted - rule.id
+            )
         } else {
-            state.copy(rules = state.rules + rule)
+            state.copy(
+                rules = state.rules + stamped,
+                rulesDeleted = state.rulesDeleted - rule.id
+            )
         }
         val materialized = RecurringEngine.materialize(withRule)
         val message = if (materialized.created > 0) {
@@ -293,8 +307,11 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleRule(ruleId: String, enabled: Boolean) {
         val state = _state.value
+        val now = System.currentTimeMillis()
         val updated = state.copy(
-            rules = state.rules.map { if (it.id == ruleId) it.copy(enabled = enabled) else it }
+            rules = state.rules.map {
+                if (it.id == ruleId) it.copy(enabled = enabled, updatedAt = now) else it
+            }
         )
         val materialized = RecurringEngine.materialize(updated)
         commit(
@@ -305,7 +322,13 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteRule(ruleId: String) {
         val state = _state.value
-        commit(state.copy(rules = state.rules.filterNot { it.id == ruleId }), "已删除定时记账")
+        commit(
+            state.copy(
+                rules = state.rules.filterNot { it.id == ruleId },
+                rulesDeleted = state.rulesDeleted + (ruleId to System.currentTimeMillis())
+            ),
+            "已删除定时记账"
+        )
     }
 
     fun setTheme(theme: ThemeKey) {
@@ -347,6 +370,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearAll() {
         val state = _state.value
+        val now = System.currentTimeMillis()
         commit(
             LedgerState(
                 records = emptyList(),
@@ -354,6 +378,9 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 rules = emptyList(),
                 familyRecords = state.familyRecords,
                 familyDeleted = state.familyDeleted,
+                rulesDeleted = state.rulesDeleted + state.rules.associate { it.id to now },
+                categoriesDeleted = state.categoriesDeleted +
+                    state.categories.filter { it.custom }.associate { it.id to now },
                 theme = state.theme
             ),
             "数据已清空"

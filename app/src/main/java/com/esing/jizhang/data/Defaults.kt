@@ -28,13 +28,15 @@ object Defaults {
     )
 
     fun newCategory(name: String, emoji: String, type: TxType): Category {
+        val now = System.currentTimeMillis()
         return Category(
             id = "custom-" + UUID.randomUUID().toString().take(8),
             name = name,
             emoji = emoji,
             type = type,
             custom = true,
-            createdAt = System.currentTimeMillis()
+            createdAt = now,
+            updatedAt = now
         )
     }
 }

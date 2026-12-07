@@ -45,7 +45,9 @@ data class Category(
     val emoji: String,
     val type: TxType,
     val custom: Boolean = false,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** 最后修改时间，用于跨设备合并自定义分类。 */
+    val updatedAt: Long = createdAt
 )
 
 data class LedgerRecord(
@@ -83,7 +85,9 @@ data class RecurringRule(
     val weeklyDay: Int = 1,
     val startDate: LocalDate,
     val enabled: Boolean = true,
-    val lastGenerated: LocalDate? = null
+    val lastGenerated: LocalDate? = null,
+    /** 最后修改时间，用于跨设备合并定时规则。 */
+    val updatedAt: Long = 0L
 )
 
 data class LedgerState(
@@ -93,5 +97,9 @@ data class LedgerState(
     val familyRecords: List<FamilyRecord> = emptyList(),
     /** 家庭账目的删除墓碑：记录 ID -> 删除时间，跨设备同步时避免已删记录被旧数据带回。 */
     val familyDeleted: Map<String, Long> = emptyMap(),
+    /** 定时规则的删除墓碑。 */
+    val rulesDeleted: Map<String, Long> = emptyMap(),
+    /** 自定义分类的删除墓碑。 */
+    val categoriesDeleted: Map<String, Long> = emptyMap(),
     val theme: ThemeKey = ThemeKey.MINT
 )

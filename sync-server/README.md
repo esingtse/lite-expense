@@ -6,23 +6,25 @@
 
 - 按 `设备 ID / 年份` 分目录保存个人账本快照，不同设备互不覆盖。
 - 家庭账本单独存放在 `data/family.json`，所有设备共用一份，同步时自动合并。
+- 定时规则和自定义分类存放在 `data/config.json`，所有设备共用一份，同步时自动合并。
 - 每天 App 在 22:00 自动上传一次，也可在「我的 → 立即同步」手动触发。
 - 每个 `设备/年份` 目录只保留最近 **7 份**（对应近七天）。
 - 所有写入先写临时文件再原子替换，避免半份 JSON。
 - 接口需要 Bearer Token；Token 在 `.env` 的 `SYNC_TOKEN` 里配置，App 端填同一个值。
 
-## 家庭账本合并规则
+## 家庭账本与配置合并规则
 
-- 同一 `id` 的账目取 `updatedAt` 更新的一条，`updatedAt` 相同再比较 `createdAt`。
-- 删除写入 `deleted` 墓碑（`id -> 删除时间`），旧设备再上传同名记录不会把它带回来。
-- 删除后又编辑的记录（`updatedAt` 晚于墓碑）会保留。
-- 个人账单不参与合并，仍按设备各自归档。
+- 同一 `id` 的账目/规则/分类取 `updatedAt` 更新的一条，`updatedAt` 相同再比较 `createdAt`。
+- 删除写入墓碑（`id -> 删除时间`），旧设备再上传同名内容不会把它带回来。
+- 删除后又编辑的内容（`updatedAt` 晚于墓碑）会保留。
+- 个人账单不参与合并，仍按设备各自归档；主题、语音引擎等设备偏好不同步。
 
 ## 目录结构
 
 ```
 data/
   family.json
+  config.json
   <device-id>/
     2026/
       ledger-20261207-220000.json
@@ -95,6 +97,25 @@ Content-Type: application/json
 
 返回同样的 `records` / `deleted`，客户端用它覆盖本地家庭账本。`GET /api/family` 可直接查看当前合并结果。
 
+### `POST /api/config`
+
+上传本机定时规则和自定义分类，取回合并结果：
+
+```json
+{
+  "rules": [
+    {"id": "rule-...", "type": "EXPENSE", "amount": 35, "categoryId": "cat-food", "note": "早餐", "frequency": "DAILY", "monthlyDay": 1, "weeklyDay": 1, "startDate": "2026-01-01", "enabled": true, "lastGenerated": "2026-12-07", "updatedAt": 1765000000000}
+  ],
+  "rulesDeleted": {"rule-old": 1765000000000},
+  "categories": [
+    {"id": "custom-...", "name": "宠物", "emoji": "🐱", "type": "EXPENSE", "custom": true, "createdAt": 1765000000000, "updatedAt": 1765000000000}
+  ],
+  "categoriesDeleted": {}
+}
+```
+
+返回同样的 `rules` / `rulesDeleted` / `categories` / `categoriesDeleted`。`GET /api/config` 可直接查看当前合并结果。
+
 ## 修改 Token
 
 1. 改 `.env` 里的 `SYNC_TOKEN`；
@@ -110,4 +131,4 @@ Content-Type: application/json
   docker exec jizhang-sync ls -R /data
   ```
 
-- 个人账本备份是单向的：App 上传快照，服务端不会回写个人账单；家庭账本是双向的，同步时会合并回每台设备。
+- 个人账本备份是单向的：App 上传快照，服务端不会回写个人账单；家庭账本、定时规则和自定义分类是双向的，同步时会合并回每台设备。
