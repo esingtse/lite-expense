@@ -302,7 +302,7 @@ fun AddRecordScreen(
 
     LaunchedEffect(voiceFinishing) {
         if (!voiceFinishing) return@LaunchedEffect
-        delay(8000)
+        delay(30_000)
         if (voiceFinishing) {
             cancelVoiceHold()
             Toast.makeText(context, "识别超时，请重试", Toast.LENGTH_SHORT).show()
