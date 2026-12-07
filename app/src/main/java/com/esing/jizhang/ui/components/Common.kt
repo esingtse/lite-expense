@@ -452,10 +452,9 @@ fun RecordRow(
     highlight: String = ""
 ) {
     val palette = AppTheme.colors
-    val title = category?.name ?: "未分类"
+    val title = record.note.ifBlank { category?.name ?: "未分类" }
     val time = timeOf(record.createdAt)
     val subtitleParts = buildList {
-        if (record.note.isNotBlank()) add(record.note)
         if (showDate) {
             add("${record.date.monthValue}月${record.date.dayOfMonth}日")
         }
