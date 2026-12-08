@@ -51,7 +51,8 @@ fun CategoryDetailScreen(
     onBack: () -> Unit,
     onEdit: (LedgerRecord) -> Unit,
     onDeleteRecord: (LedgerRecord) -> Unit,
-    onLongPress: (LedgerRecord) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    selectedIds: Set<String> = emptySet(),
     onAmountClick: (LedgerRecord) -> Unit
 ) {
     val palette = AppTheme.colors
@@ -161,17 +162,32 @@ fun CategoryDetailScreen(
                             )
                         }
                         key(record.id) {
-                            SwipeToDeleteRow(
-                                onDelete = { onDeleteRecord(record) },
-                                stateKey = record.id
-                            ) {
+                            val selectionMode = selectedIds.isNotEmpty()
+                            val row: @Composable () -> Unit = {
                                 RecordRow(
                                     record = record,
                                     category = categories[record.categoryId],
-                                    onClick = { onEdit(record) },
-                                    onAmountClick = { onAmountClick(record) },
-                                    onLongClick = { onLongPress(record) }
+                                    selected = record.id in selectedIds,
+                                    onClick = {
+                                        if (selectionMode) onToggleSelect(record.id)
+                                        else onEdit(record)
+                                    },
+                                    onAmountClick = {
+                                        if (selectionMode) onToggleSelect(record.id)
+                                        else onAmountClick(record)
+                                    },
+                                    onLongClick = { onToggleSelect(record.id) }
                                 )
+                            }
+                            if (selectionMode) {
+                                row()
+                            } else {
+                                SwipeToDeleteRow(
+                                    onDelete = { onDeleteRecord(record) },
+                                    stateKey = record.id
+                                ) {
+                                    row()
+                                }
                             }
                         }
                     }

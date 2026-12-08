@@ -79,7 +79,8 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onEdit: (LedgerRecord) -> Unit,
     onDeleteRecord: (LedgerRecord) -> Unit,
-    onLongPress: (LedgerRecord) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    selectedIds: Set<String> = emptySet(),
     onAmountClick: (LedgerRecord) -> Unit,
     showBackToMonthly: Boolean = false,
     onBackToMonthly: () -> Unit = {},
@@ -208,26 +209,32 @@ fun HomeScreen(
                                     HomeRecordRow(
                                         record = record,
                                         category = categories[record.categoryId],
-                                        isOpen = openRecordKey == record.id,
+                                        isOpen = selectedIds.isEmpty() && openRecordKey == record.id,
                                         onOpenChanged = { opened ->
-                                            openRecordKey = if (opened) record.id else null
+                                            if (selectedIds.isEmpty()) {
+                                                openRecordKey = if (opened) record.id else null
+                                            }
                                         },
                                         onClick = {
                                             openRecordKey = null
-                                            onEdit(record)
+                                            if (selectedIds.isEmpty()) onEdit(record)
+                                            else onToggleSelect(record.id)
                                         },
                                         onAmountClick = {
                                             openRecordKey = null
-                                            onAmountClick(record)
+                                            if (selectedIds.isEmpty()) onAmountClick(record)
+                                            else onToggleSelect(record.id)
                                         },
                                         onLongClick = {
                                             openRecordKey = null
-                                            onLongPress(record)
+                                            onToggleSelect(record.id)
                                         },
                                         onDelete = {
                                             openRecordKey = null
                                             onDeleteRecord(record)
-                                        }
+                                        },
+                                        selectionMode = selectedIds.isNotEmpty(),
+                                        selected = record.id in selectedIds
                                     )
                                 }
                             }
@@ -251,26 +258,32 @@ fun HomeScreen(
                                     HomeRecordRow(
                                         record = record,
                                         category = categories[record.categoryId],
-                                        isOpen = openRecordKey == record.id,
+                                        isOpen = selectedIds.isEmpty() && openRecordKey == record.id,
                                         onOpenChanged = { opened ->
-                                            openRecordKey = if (opened) record.id else null
+                                            if (selectedIds.isEmpty()) {
+                                                openRecordKey = if (opened) record.id else null
+                                            }
                                         },
                                         onClick = {
                                             openRecordKey = null
-                                            onEdit(record)
+                                            if (selectedIds.isEmpty()) onEdit(record)
+                                            else onToggleSelect(record.id)
                                         },
                                         onAmountClick = {
                                             openRecordKey = null
-                                            onAmountClick(record)
+                                            if (selectedIds.isEmpty()) onAmountClick(record)
+                                            else onToggleSelect(record.id)
                                         },
                                         onLongClick = {
                                             openRecordKey = null
-                                            onLongPress(record)
+                                            onToggleSelect(record.id)
                                         },
                                         onDelete = {
                                             openRecordKey = null
                                             onDeleteRecord(record)
                                         },
+                                        selectionMode = selectedIds.isNotEmpty(),
+                                        selected = record.id in selectedIds,
                                         showDate = true
                                     )
                                 }
@@ -345,8 +358,22 @@ private fun HomeRecordRow(
     onAmountClick: () -> Unit,
     onLongClick: () -> Unit,
     onDelete: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
     showDate: Boolean = false
 ) {
+    if (selectionMode) {
+        RecordRow(
+            record = record,
+            category = category,
+            onClick = onClick,
+            onAmountClick = onAmountClick,
+            onLongClick = onLongClick,
+            showDate = showDate,
+            selected = selected
+        )
+        return
+    }
     SwipeToDeleteRow(
         onDelete = onDelete,
         stateKey = record.id,
@@ -359,7 +386,8 @@ private fun HomeRecordRow(
             onClick = onClick,
             onAmountClick = onAmountClick,
             onLongClick = onLongClick,
-            showDate = showDate
+            showDate = showDate,
+            selected = selected
         )
     }
 }

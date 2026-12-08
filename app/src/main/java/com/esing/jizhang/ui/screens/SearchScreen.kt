@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -73,7 +74,8 @@ fun SearchScreen(
     onBack: () -> Unit,
     onEdit: (LedgerRecord) -> Unit,
     onDeleteRecord: (LedgerRecord) -> Unit,
-    onLongPress: (LedgerRecord) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    selectedIds: Set<String> = emptySet(),
     onAmountClick: (LedgerRecord) -> Unit
 ) {
     val palette = AppTheme.colors
@@ -206,20 +208,35 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 items(displayRecords, key = { it.id }) { record ->
-                    SwipeToDeleteRow(
-                        onDelete = { onDeleteRecord(record) },
-                        shape = RoundedCornerShape(16.dp),
-                        stateKey = record.id
-                    ) {
+                    val selectionMode = selectedIds.isNotEmpty()
+                    val content: @Composable () -> Unit = {
                         SurfaceRow(
                             record = record,
                             categoryName = categories[record.categoryId]?.name ?: "未分类",
                             emoji = categories[record.categoryId]?.emoji ?: "🧾",
                             query = query,
-                            onClick = { onEdit(record) },
-                            onLongClick = { onLongPress(record) },
-                            onAmountClick = { onAmountClick(record) }
+                            selected = record.id in selectedIds,
+                            onClick = {
+                                if (selectionMode) onToggleSelect(record.id)
+                                else onEdit(record)
+                            },
+                            onLongClick = { onToggleSelect(record.id) },
+                            onAmountClick = {
+                                if (selectionMode) onToggleSelect(record.id)
+                                else onAmountClick(record)
+                            }
                         )
+                    }
+                    if (selectionMode) {
+                        content()
+                    } else {
+                        SwipeToDeleteRow(
+                            onDelete = { onDeleteRecord(record) },
+                            shape = RoundedCornerShape(16.dp),
+                            stateKey = record.id
+                        ) {
+                            content()
+                        }
                     }
                 }
             }
@@ -234,6 +251,7 @@ private fun SurfaceRow(
     categoryName: String,
     emoji: String,
     query: String,
+    selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onAmountClick: () -> Unit
@@ -243,6 +261,7 @@ private fun SurfaceRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) palette.brandSoft else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -276,6 +295,15 @@ private fun SurfaceRow(
             )
         }
         Spacer(Modifier.size(10.dp))
+        if (selected) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = "已选择",
+                tint = palette.brand,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.size(6.dp))
+        }
         Text(
             text = (if (record.type == TxType.INCOME) "+" else "-") + "¥" + formatAmount(record.amount),
             style = MaterialTheme.typography.titleSmall,

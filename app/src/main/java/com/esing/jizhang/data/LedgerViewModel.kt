@@ -140,6 +140,39 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun deleteRecords(recordIds: Set<String>) {
+        if (recordIds.isEmpty()) return
+        val state = _state.value
+        val remaining = state.records.filterNot { it.id in recordIds }
+        if (remaining.size == state.records.size) return
+        commit(
+            state.copy(records = remaining),
+            "已删除 ${state.records.size - remaining.size} 笔记录"
+        )
+    }
+
+    fun changeRecordsCategory(recordIds: Set<String>, categoryId: String) {
+        if (recordIds.isEmpty()) return
+        val category = _state.value.categories.firstOrNull { it.id == categoryId } ?: return
+        var changed = 0
+        val updated = _state.value.records.map { record ->
+            if (record.id in recordIds && record.type == category.type) {
+                changed++
+                record.copy(categoryId = categoryId)
+            } else {
+                record
+            }
+        }
+        if (changed == 0) {
+            _messages.tryEmit("所选账单与分类类型不一致")
+            return
+        }
+        commit(
+            _state.value.copy(records = updated),
+            "已将 $changed 笔账单改为「${category.name}」"
+        )
+    }
+
     fun addFamilyRecord(
         type: TxType,
         amount: Double,

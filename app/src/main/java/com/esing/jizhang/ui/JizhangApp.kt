@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,11 +36,13 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -65,10 +70,11 @@ import com.esing.jizhang.data.LedgerRecord
 import com.esing.jizhang.data.LedgerViewModel
 import com.esing.jizhang.data.RecordSort
 import com.esing.jizhang.data.RecurringRule
+import com.esing.jizhang.data.TxType
+import com.esing.jizhang.ui.components.CategoryAvatar
 import com.esing.jizhang.ui.components.ConfirmDialog
 import com.esing.jizhang.ui.components.PhoneBindingDialog
 import com.esing.jizhang.ui.components.QuickAmountEditor
-import com.esing.jizhang.ui.components.RecordActionSheet
 import com.esing.jizhang.ui.screens.AddRecordScreen
 import com.esing.jizhang.ui.screens.CategoryDetailScreen
 import com.esing.jizhang.ui.screens.ChartsScreen
@@ -122,8 +128,10 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     var route by remember { mutableStateOf<Route>(Route.Home) }
     var editor by remember { mutableStateOf<EditorState?>(null) }
     var quickEdit by remember { mutableStateOf<LedgerRecord?>(null) }
-    var recordAction by remember { mutableStateOf<LedgerRecord?>(null) }
-    var deleteTarget by remember { mutableStateOf<LedgerRecord?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkDelete by remember { mutableStateOf(false) }
+    var showBulkCategory by remember { mutableStateOf(false) }
+    var bulkCategoryType by remember { mutableStateOf(TxType.EXPENSE) }
     var monthlyReturn by remember { mutableStateOf<YearMonth?>(null) }
     var homeStatusBarWhite by remember { mutableStateOf(true) }
     val monthlyListState = rememberLazyListState()
@@ -136,6 +144,14 @@ fun JizhangApp(viewModel: LedgerViewModel) {
         monthlyReturn?.let { monthKey = it.toString() }
         monthlyReturn = null
         route = Route.Monthly
+    }
+
+    fun toggleSelect(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    LaunchedEffect(route) {
+        selectedIds = emptySet()
     }
 
     LaunchedEffect(Unit) {
@@ -156,6 +172,9 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     BackHandler(enabled = route == Route.Home && monthlyReturn != null) {
         backToMonthly()
     }
+    BackHandler(enabled = selectedIds.isNotEmpty()) {
+        selectedIds = emptySet()
+    }
 
     JizhangTheme(state.theme) {
         val palette = AppTheme.colors
@@ -166,7 +185,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
         }
         val showBottomBar = route == Route.Home || route == Route.Charts ||
             route == Route.Monthly || route == Route.Settings
-        val darkBackdrop = quickEdit != null || recordAction != null || deleteTarget != null
+        val darkBackdrop = quickEdit != null
         val lightStatusIcons = darkBackdrop ||
             (route == Route.Home && editor == null && homeStatusBarWhite)
         SystemBars(
@@ -206,7 +225,8 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                                 onAdd = { editor = EditorState(date = LocalDate.now()) },
                                 onEdit = { editor = EditorState(record = it) },
                                 onDeleteRecord = { viewModel.deleteRecord(it.id) },
-                                onLongPress = { recordAction = it },
+                                onToggleSelect = ::toggleSelect,
+                                selectedIds = selectedIds,
                                 onAmountClick = { quickEdit = it },
                                 showBackToMonthly = monthlyReturn != null,
                                 onBackToMonthly = ::backToMonthly,
@@ -268,7 +288,8 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onBack = { route = Route.Charts },
                             onEdit = { editor = EditorState(record = it) },
                             onDeleteRecord = { viewModel.deleteRecord(it.id) },
-                            onLongPress = { recordAction = it },
+                            onToggleSelect = ::toggleSelect,
+                            selectedIds = selectedIds,
                             onAmountClick = { quickEdit = it }
                         )
                         Route.FamilyLedger -> FamilyLedgerScreen(
@@ -282,7 +303,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                     }
                 }
 
-                if (showBottomBar) {
+                if (showBottomBar && selectedIds.isEmpty()) {
                     BottomBar(
                         route = route,
                         onTab = {
@@ -290,6 +311,27 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             route = it
                         },
                         onAdd = { editor = EditorState(date = LocalDate.now()) },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+
+                if (selectedIds.isNotEmpty()) {
+                    SelectionBar(
+                        count = selectedIds.size,
+                        onCategory = {
+                            val types = state.records
+                                .filter { it.id in selectedIds }
+                                .map { it.type }
+                                .toSet()
+                            if (types.size != 1) {
+                                showMessage("请选择同一类型的账单再切换分类")
+                            } else {
+                                bulkCategoryType = types.first()
+                                showBulkCategory = true
+                            }
+                        },
+                        onDelete = { showBulkDelete = true },
+                        onCancel = { selectedIds = emptySet() },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
@@ -319,7 +361,8 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                         onBack = { route = Route.Home },
                         onEdit = { editor = EditorState(record = it) },
                         onDeleteRecord = { viewModel.deleteRecord(it.id) },
-                        onLongPress = { recordAction = it },
+                        onToggleSelect = ::toggleSelect,
+                        selectedIds = selectedIds,
                         onAmountClick = { quickEdit = it }
                     )
                 }
@@ -349,27 +392,6 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                     )
                 }
 
-                recordAction?.let { record ->
-                    RecordActionSheet(
-                        record = record,
-                        category = state.categories.firstOrNull { it.id == record.categoryId },
-                        onDismiss = { recordAction = null },
-                        onEdit = { editor = EditorState(record = record) },
-                        onDelete = { deleteTarget = record }
-                    )
-                }
-
-                deleteTarget?.let { record ->
-                    ConfirmDialog(
-                        title = "删除这笔账单？",
-                        message = "删除后不可恢复。",
-                        confirmLabel = "删除",
-                        danger = true,
-                        onDismiss = { deleteTarget = null },
-                        onConfirm = { viewModel.deleteRecord(record.id) }
-                    )
-                }
-
                 quickEdit?.let { record ->
                     QuickAmountEditor(
                         record = record,
@@ -383,6 +405,69 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             quickEdit = null
                             editor = EditorState(record = record)
                         }
+                    )
+                }
+
+                if (showBulkDelete) {
+                    ConfirmDialog(
+                        title = "删除选中的 ${selectedIds.size} 笔账单？",
+                        message = "删除后不可恢复。",
+                        confirmLabel = "删除",
+                        danger = true,
+                        onDismiss = { showBulkDelete = false },
+                        onConfirm = {
+                            viewModel.deleteRecords(selectedIds)
+                            selectedIds = emptySet()
+                            showBulkDelete = false
+                        }
+                    )
+                }
+
+                if (showBulkCategory) {
+                    val options = state.categories.filter { it.type == bulkCategoryType }
+                    AlertDialog(
+                        onDismissRequest = { showBulkCategory = false },
+                        title = { Text("切换分类") },
+                        text = {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                modifier = Modifier.height(300.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(options, key = { it.id }) { category ->
+                                    Column(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                viewModel.changeRecordsCategory(
+                                                    selectedIds,
+                                                    category.id
+                                                )
+                                                selectedIds = emptySet()
+                                                showBulkCategory = false
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        CategoryAvatar(category.emoji, size = 40.dp)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            category.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AppTheme.colors.ink,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showBulkCategory = false }) {
+                                Text("取消", color = AppTheme.colors.muted)
+                            }
+                        },
+                        containerColor = Color.White
                     )
                 }
 
@@ -556,6 +641,49 @@ private fun BottomBar(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onCategory: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = AppTheme.colors
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.White,
+        shadowElevation = 12.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "已选 $count 项",
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.ink
+            )
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onCancel) {
+                Text("取消", color = palette.muted)
+            }
+            TextButton(onClick = onCategory) {
+                Text("切换分类", color = palette.brand)
+            }
+            TextButton(onClick = onDelete) {
+                Text("删除", color = palette.expense)
             }
         }
     }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -449,7 +450,8 @@ fun RecordRow(
     onAmountClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     showDate: Boolean = false,
-    highlight: String = ""
+    highlight: String = "",
+    selected: Boolean = false
 ) {
     val palette = AppTheme.colors
     val title = record.note.ifBlank { category?.name ?: "未分类" }
@@ -463,6 +465,7 @@ fun RecordRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(if (selected) palette.brandSoft else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -490,6 +493,15 @@ fun RecordRow(
             )
         }
         Spacer(Modifier.size(10.dp))
+        if (selected) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = "已选择",
+                tint = palette.brand,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.size(6.dp))
+        }
         Text(
             text = (if (record.type == TxType.INCOME) "+" else "-") + "¥" + formatAmount(record.amount),
             style = MaterialTheme.typography.titleSmall,
