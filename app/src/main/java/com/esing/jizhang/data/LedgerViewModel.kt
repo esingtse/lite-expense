@@ -324,6 +324,18 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun testAutoNotify() {
+        val payment = ParsedPayment(
+            type = TxType.EXPENSE,
+            amount = 12.34,
+            categoryId = "expense-food",
+            note = "测试午餐",
+            channel = AutoChannel.ALIPAY
+        )
+        AutoBookkeepNotifier.show(getApplication(), payment, "餐饮")
+        _messages.tryEmit("已发送测试提醒")
+    }
+
     fun addCategory(name: String, emoji: String, type: TxType): Category? {
         val trimmed = name.trim().take(8)
         if (trimmed.isBlank()) return null

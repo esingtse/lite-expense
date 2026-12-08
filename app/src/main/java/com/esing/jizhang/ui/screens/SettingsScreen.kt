@@ -147,6 +147,7 @@ fun SettingsScreen(
     onRestoreBackup: () -> Unit,
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
+    onTestAutoNotify: () -> Unit,
     onMessage: (String) -> Unit
 ) {
     val palette = AppTheme.colors
@@ -181,6 +182,7 @@ fun SettingsScreen(
         )
     }
     var hasSmsPermission by remember { mutableStateOf(checkSmsPermission(context)) }
+    var hasNotificationPermission by remember { mutableStateOf(checkNotificationPermission(context)) }
     var hasBatteryExemption by remember { mutableStateOf(checkBatteryExemption(context)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -188,6 +190,7 @@ fun SettingsScreen(
                 hasNotificationAccess =
                     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
                 hasSmsPermission = checkSmsPermission(context)
+                hasNotificationPermission = checkNotificationPermission(context)
                 hasBatteryExemption = checkBatteryExemption(context)
                 systemSpeechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
             }
@@ -207,6 +210,16 @@ fun SettingsScreen(
         } else {
             onMessage("未授予短信权限，银行短信自动记账未开启")
         }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
+        onMessage(
+            if (granted) "已开启自动记账通知提醒"
+            else "未开启通知权限，自动记账成功时不会提醒"
+        )
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -524,7 +537,14 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = autoEnabled,
-                        onCheckedChange = onAutoBookkeepChange
+                        onCheckedChange = { enabled ->
+                            if (enabled && !hasNotificationPermission) {
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            }
+                            onAutoBookkeepChange(enabled)
+                        }
                     )
                 }
 
@@ -597,6 +617,36 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    if (autoEnabled && !hasNotificationPermission) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFF4E5))
+                                .clickable {
+                                    notificationPermissionLauncher.launch(
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "通知提醒未开启，自动记账成功时不会提醒，点击授予通知权限",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFB4690E),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFFB4690E),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                     if (AutoChannel.BANK_SMS in autoChannels && !hasSmsPermission) {
                         Spacer(Modifier.height(6.dp))
                         Row(
@@ -635,6 +685,17 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                     Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onTestAutoNotify,
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        Text(
+                            "发送测试提醒",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.brand
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     if (hasBatteryExemption) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -1463,6 +1524,14 @@ private fun checkSmsPermission(context: android.content.Context): Boolean {
     return ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.RECEIVE_SMS
+    ) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun checkNotificationPermission(context: android.content.Context): Boolean {
+    if (Build.VERSION.SDK_INT < 33) return true
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS
     ) == PackageManager.PERMISSION_GRANTED
 }
 

@@ -18,15 +18,15 @@ fun localValue(key: String, fallback: String = ""): String =
 
 android {
     namespace = "com.esing.jizhang"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.esing.jizhang"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // 每次发版必须递增 versionCode，并同步更新 versionName
-        versionCode = 37
-        versionName = "1.5.9"
+        versionCode = 38
+        versionName = "1.6.0"
         buildConfigField("String", "IFLYTEK_APP_ID", "\"${localValue("iflytek.appId")}\"")
         buildConfigField("String", "IFLYTEK_API_KEY", "\"${localValue("iflytek.apiKey")}\"")
         buildConfigField("String", "IFLYTEK_API_SECRET", "\"${localValue("iflytek.apiSecret")}\"")

@@ -455,6 +455,9 @@ private fun queuePayment(
     )
     AutoPendingStore(context).append(record)
     AutoBookkeepBus.notifyChanged()
+    val categoryName = LedgerStorage(context).load().categories
+        .firstOrNull { it.id == payment.categoryId }?.name ?: "未分类"
+    AutoBookkeepNotifier.show(context, payment, categoryName)
     Log.d("AutoBookkeep", "queued ${payment.channel.name} ${payment.type.name} ${payment.amount}")
     return true
 }

@@ -278,6 +278,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onRestoreBackup = viewModel::restoreBackup,
                             onAutoBookkeepChange = viewModel::setAutoBookkeep,
                             onAutoChannelChange = viewModel::setAutoChannel,
+                            onTestAutoNotify = viewModel::testAutoNotify,
                             onMessage = ::showMessage
                         )
                         is Route.CategoryDetail -> CategoryDetailScreen(
