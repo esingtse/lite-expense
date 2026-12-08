@@ -190,8 +190,8 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 - 每次回到 App 会扫描通知栏里仍存在的通知，补记服务被系统解绑期间漏掉的交易；已处理的通知按 key + 文本指纹记 7 天，反复扫描不会重复入账。
 - `AutoBookkeepService` 必须声明 `android:exported="true"`，否则应用更新后系统无法重新绑定通知监听，会直接漏记。
 - App 在前台立即入账，否则进入待处理队列，下次打开时合并。
-- 每次入账成功发送一条高优先级通知（6 秒后自动消失）；Android 16+ 同时设置 `requestPromotedOngoing` + `shortCriticalText`，ColorOS 若启用对应能力会显示在流体云/灵动岛。
-- ColorOS 的流体云 LiveAlert 仍是系统/合作方能力（SystemUI 内 `oplus.livealert.card`、`liveAlertService` 白名单），普通侧载应用没有公开接口，不能强制上岛；当前实现是“能上则上，否则普通通知”。
+- 每次入账成功发送一条高优先级通知，保留在通知栏直到点击或清除。
+- ColorOS 的流体云 LiveAlert 仍是系统/合作方能力（SystemUI 内 `oplus.livealert.card`、`liveAlertService` 白名单），普通侧载应用没有公开接口，不能强制上岛；当前实现为普通通知。
 - 需要 `POST_NOTIFICATIONS` 权限；开启自动记账时会请求，未授权时设置页显示提示。
 - 自动记录与手动记录一样，可编辑、删除。
 

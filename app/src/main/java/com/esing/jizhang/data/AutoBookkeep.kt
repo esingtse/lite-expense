@@ -288,6 +288,14 @@ object AutoBookkeepPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_CHANNEL_PREFIX + channel.name, channel != AutoChannel.BANK_SMS)
 
+    fun resetDedupe(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RECENT)
+            .remove(KEY_SEEN)
+            .apply()
+    }
+
     fun setChannelEnabled(context: Context, channel: AutoChannel, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_CHANNEL_PREFIX + channel.name, enabled).apply()
@@ -484,9 +492,15 @@ class AutoBookkeepService : NotificationListenerService() {
         if (!AutoBookkeepPrefs.isChannelEnabled(context, channel)) return false
 
         val raw = PaymentNotificationParser.extractText(notification)
-        val payment = PaymentNotificationParser.parse(channel, raw) ?: return false
+        val payment = PaymentNotificationParser.parse(channel, raw) ?: run {
+            Log.d("AutoBookkeep", "parse failed ${sbn.packageName}: ${raw.take(60)}")
+            return false
+        }
         val fingerprint = "${sbn.key}:${sbn.postTime}:${raw.hashCode()}"
-        if (!AutoBookkeepPrefs.markNotificationIfNew(context, fingerprint)) return false
+        if (!AutoBookkeepPrefs.markNotificationIfNew(context, fingerprint)) {
+            Log.d("AutoBookkeep", "notification already seen ${sbn.packageName} ${payment.amount}")
+            return false
+        }
 
         val timestamp = sbn.postTime
         if (existingByDate != null) {
@@ -495,14 +509,22 @@ class AutoBookkeepService : NotificationListenerService() {
                 .toLocalDate()
             val keys = existingByDate.getOrPut(date) { mutableSetOf() }
             val key = "${payment.type.name}|${payment.amount}"
-            if (key in keys) return false
+            if (key in keys) {
+                Log.d("AutoBookkeep", "already recorded today ${payment.type} ${payment.amount}")
+                return false
+            }
             if (queuePayment(context, payment, timestamp)) {
                 keys += key
                 return true
             }
             return false
         }
-        return queuePayment(context, payment, timestamp)
+        val queued = queuePayment(context, payment, timestamp)
+        Log.d(
+            "AutoBookkeep",
+            "queue ${payment.channel.name} ${payment.type} ${payment.amount} -> $queued"
+        )
+        return queued
     }
 
     companion object {

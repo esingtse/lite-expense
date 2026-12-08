@@ -336,6 +336,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _messages.tryEmit("已发送测试提醒")
     }
 
+    fun resetAutoDedupe() {
+        AutoBookkeepPrefs.resetDedupe(getApplication())
+        val queued = AutoBookkeepService.scanActiveNotifications()
+        refresh()
+        _messages.tryEmit(
+            if (queued > 0) "已重置去重并补记 $queued 笔" else "已重置自动记账去重记录"
+        )
+    }
+
     fun addCategory(name: String, emoji: String, type: TxType): Category? {
         val trimmed = name.trim().take(8)
         if (trimmed.isBlank()) return null

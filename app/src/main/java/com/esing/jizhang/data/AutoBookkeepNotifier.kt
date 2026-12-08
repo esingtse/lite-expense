@@ -52,19 +52,7 @@ object AutoBookkeepNotifier {
             .setStyle(Notification.BigTextStyle().bigText("$text\n已记入 ${payment.type.label}"))
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setOngoing(true)
-            .setTimeoutAfter(6_000L)
             .setShowWhen(true)
-
-        if (Build.VERSION.SDK_INT >= 36) {
-            builder.setShortCriticalText(amount)
-            // 36.1 才加入的公开方法，用反射兼容 36 基础版
-            runCatching {
-                builder.javaClass
-                    .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                    .invoke(builder, true)
-            }
-        }
 
         runCatching { manager.notify(NOTIFICATION_ID, builder.build()) }
     }

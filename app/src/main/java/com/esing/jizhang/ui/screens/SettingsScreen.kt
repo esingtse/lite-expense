@@ -148,6 +148,7 @@ fun SettingsScreen(
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
     onTestAutoNotify: () -> Unit,
+    onResetAutoDedupe: () -> Unit,
     onMessage: (String) -> Unit
 ) {
     val palette = AppTheme.colors
@@ -685,15 +686,21 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                     Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = onTestAutoNotify,
-                        modifier = Modifier.padding(start = 8.dp)
-                    ) {
-                        Text(
-                            "发送测试提醒",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.brand
-                        )
+                    Row(modifier = Modifier.padding(start = 8.dp)) {
+                        TextButton(onClick = onTestAutoNotify) {
+                            Text(
+                                "发送测试提醒",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.brand
+                            )
+                        }
+                        TextButton(onClick = onResetAutoDedupe) {
+                            Text(
+                                "重置去重记录",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted
+                            )
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     if (hasBatteryExemption) {
