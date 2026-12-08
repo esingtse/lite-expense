@@ -189,6 +189,7 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 - 可选银行短信识别，只解析金额、方向、卡尾号，不保存短信全文。
 - 同一笔交易可能同时有 App 通知和银行短信，10 分钟内按来源/金额指纹跨渠道去重。
 - 每次回到 App 会扫描通知栏里仍存在的通知，补记服务被系统解绑期间漏掉的交易；已处理的通知按 key + 文本指纹记 7 天，反复扫描不会重复入账。
+- 系统在应用更新、开机后可能不自动重绑通知监听：`AutoBookkeepRebindReceiver` 监听 `MY_PACKAGE_REPLACED` / `BOOT_COMPLETED`，`AutoBookkeepKeeperWorker` 每小时巡检并重绑，重绑成功后补扫通知栏；设置页在「已授权但监听未连接」时显示提示并引导重新授权。`requestRebind` 在部分 ROM 上可能无效，用户手动关闭再打开通知使用权是最终兜底。
 - `AutoBookkeepService` 必须声明 `android:exported="true"`，否则应用更新后系统无法重新绑定通知监听，会直接漏记。
 - App 在前台立即入账，否则进入待处理队列，下次打开时合并。
 - 每次入账成功发送一条高优先级通知，保留在通知栏直到点击或清除。
