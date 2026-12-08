@@ -43,6 +43,17 @@ class PaymentNotificationParserTest {
     }
 
     @Test
+    fun `支付宝拼多多免密支付通知解析为支出`() {
+        val payment = parse(
+            AutoChannel.ALIPAY,
+            "交易提醒 你在拼多多平台商户有一笔20.40元的免密/自动扣款支付，点击领取3个支付宝积分。"
+        )
+        assertEquals(TxType.EXPENSE, payment?.type)
+        assertEquals(20.40, payment?.amount ?: 0.0, 0.001)
+        assertEquals("expense-shopping", payment?.categoryId)
+    }
+
+    @Test
     fun `支付宝没有金额或方向时不记账`() {
         assertNull(parse(AutoChannel.ALIPAY, "欢迎使用支付宝"))
         assertNull(parse(AutoChannel.ALIPAY, "你已成功付款"))
