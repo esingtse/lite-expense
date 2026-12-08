@@ -2,6 +2,7 @@ package com.esing.jizhang.data
 
 import android.app.Notification
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
@@ -21,20 +22,23 @@ import com.esing.jizhang.util.roundMoney
 enum class AutoChannel(
     val label: String,
     val shortLabel: String,
-    val notificationPackage: String?
+    val notificationPackages: List<String>
 ) {
-    ALIPAY("支付宝", "支付宝", "com.eg.android.AlipayGphone"),
-    WECHAT("微信", "微信", "com.tencent.mm"),
-    MEITUAN("美团", "美团", "com.sankuai.meituan"),
-    TAOBAO("淘宝", "淘宝", "com.taobao.taobao"),
-    DOUYIN("抖音", "抖音", "com.ss.android.ugc.aweme"),
-    KUAISHOU("快手", "快手", "com.smile.gifmaker"),
-    BANK_SMS("银行短信", "银行短信", null);
+    ALIPAY("支付宝", "支付宝", listOf("com.eg.android.AlipayGphone")),
+    WECHAT("微信", "微信", listOf("com.tencent.mm")),
+    MEITUAN("美团", "美团", listOf("com.sankuai.meituan")),
+    TAOBAO("淘宝", "淘宝", listOf("com.taobao.taobao")),
+    DOUYIN("抖音", "抖音", listOf("com.ss.android.ugc.aweme")),
+    KUAISHOU("快手", "快手", listOf("com.smile.gifmaker")),
+
+    /** 招商银行 App 与掌上生活共用同一渠道。 */
+    CMB("招商银行", "招行", listOf("cmb.pb", "com.cmbchina.ccd.pluto.cmbActivity")),
+    BANK_SMS("银行短信", "银行短信", emptyList());
 
     companion object {
         fun forPackage(packageName: String?): AutoChannel? =
             entries.firstOrNull {
-                it.notificationPackage != null && it.notificationPackage == packageName
+                packageName != null && packageName in it.notificationPackages
             }
     }
 }
@@ -59,16 +63,21 @@ object PaymentNotificationParser {
         Regex("""(?:实付|支付|付款|金额)[：:]?\s*(?:¥|￥)?\s*([0-9]+(?:\.[0-9]{1,2})?)""")
     )
 
-    private val incomeWords = listOf("收款", "到账", "收入", "退款", "转入", "收到")
+    private val incomeWords = listOf("收款", "到账", "收入", "退款", "转入", "收到", "入账")
     private val expenseWords = listOf("付款", "支付", "支出", "消费", "扣款", "转出", "转账", "还款", "缴费")
     private val paymentHints = listOf("支付成功", "付款成功", "已支付", "实付", "订单支付", "支付了")
     private val verifyWords = listOf("验证码", "动态码", "校验码")
+    private val bankRejectWords = listOf(
+        "验证码", "动态码", "校验码", "登录", "账单已出", "可用额度",
+        "积分", "优惠", "活动", "抽奖", "分期", "额度"
+    )
 
     fun parse(channel: AutoChannel, rawText: String): ParsedPayment? {
         if (channel == AutoChannel.BANK_SMS) return null
         val text = rawText.replace('\u00A0', ' ').trim()
         if (text.isBlank()) return null
         if (verifyWords.any(text::contains)) return null
+        if (channel == AutoChannel.CMB && bankRejectWords.any(text::contains)) return null
         if (!channelHint(channel, text)) return null
 
         val amount = amountPatterns.firstNotNullOfOrNull { pattern ->
@@ -83,6 +92,7 @@ object PaymentNotificationParser {
             AutoChannel.TAOBAO -> text.replace("淘宝", " ").replace("天猫", " ")
             AutoChannel.DOUYIN -> text.replace("抖音", " ")
             AutoChannel.KUAISHOU -> text.replace("快手", " ")
+            AutoChannel.CMB -> text.replace("招商银行", " ").replace("掌上生活", " ")
             AutoChannel.BANK_SMS -> text
         }.trim()
 
@@ -119,6 +129,9 @@ object PaymentNotificationParser {
         AutoChannel.TAOBAO,
         AutoChannel.DOUYIN,
         AutoChannel.KUAISHOU -> paymentHints.any(text::contains)
+        AutoChannel.CMB -> listOf(
+            "消费", "支出", "扣款", "入账", "到账", "收款", "支付", "转账", "转出"
+        ).any(text::contains)
         AutoChannel.BANK_SMS -> false
     }
 
@@ -134,6 +147,8 @@ object PaymentNotificationParser {
             .replace("天猫", "")
             .replace("抖音", "")
             .replace("快手", "")
+            .replace("招商银行", "")
+            .replace("掌上生活", "")
             .trim()
         return (merchant?.trim()?.take(20) ?: cleaned.ifBlank { text }).take(40)
     }
@@ -250,8 +265,10 @@ object AutoBookkeepPrefs {
     private const val PREFS = "auto_bookkeep"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_RECENT = "recent"
+    private const val KEY_SEEN = "seen_notifications"
     private const val KEY_CHANNEL_PREFIX = "channel_"
     private const val DEDUPE_WINDOW_MS = 120_000L
+    private const val SEEN_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -302,6 +319,33 @@ object AutoBookkeepPrefs {
         }
         prefs.edit().putString(KEY_RECENT, kept.toString()).apply()
         return duplicate
+    }
+
+    /**
+     * 同一个通知可能长期留在通知栏，每次打开 App 都会扫描到它。
+     * 用通知 key + 文本指纹记住已处理过的通知，避免隔一段时间又记一遍。
+     */
+    @Synchronized
+    fun markNotificationIfNew(context: Context, fingerprint: String): Boolean {
+        if (fingerprint.isBlank()) return true
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val stored = runCatching { JSONArray(prefs.getString(KEY_SEEN, "[]")) }
+            .getOrDefault(JSONArray())
+        val kept = JSONArray()
+        var seen = false
+        for (i in 0 until stored.length()) {
+            val item = stored.optJSONObject(i) ?: continue
+            val ts = item.optLong("ts")
+            if (now - ts > SEEN_KEEP_MS) continue
+            if (item.optString("fp") == fingerprint) seen = true
+            kept.put(item)
+        }
+        if (!seen) {
+            kept.put(JSONObject().put("fp", fingerprint).put("ts", now))
+        }
+        prefs.edit().putString(KEY_SEEN, kept.toString()).apply()
+        return !seen
     }
 }
 
@@ -380,8 +424,8 @@ private fun dedupeKeys(payment: ParsedPayment): List<String> {
     )
 }
 
-private fun queuePayment(context: Context, payment: ParsedPayment) {
-    if (AutoBookkeepPrefs.shouldSkip(context, dedupeKeys(payment))) return
+private fun queuePayment(context: Context, payment: ParsedPayment): Boolean {
+    if (AutoBookkeepPrefs.shouldSkip(context, dedupeKeys(payment))) return false
     val note = if (payment.channel == AutoChannel.BANK_SMS) {
         payment.note
     } else {
@@ -399,6 +443,7 @@ private fun queuePayment(context: Context, payment: ParsedPayment) {
     AutoPendingStore(context).append(record)
     AutoBookkeepBus.notifyChanged()
     Log.d("AutoBookkeep", "queued ${payment.channel.name} ${payment.type.name} ${payment.amount}")
+    return true
 }
 
 /**
@@ -407,16 +452,57 @@ private fun queuePayment(context: Context, payment: ParsedPayment) {
  */
 class AutoBookkeepService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val notification = sbn?.notification ?: return
-        val channel = AutoChannel.forPackage(sbn.packageName) ?: return
-        if (sbn.isOngoing) return
         val context = applicationContext ?: return
-        if (!AutoBookkeepPrefs.isEnabled(context)) return
-        if (!AutoBookkeepPrefs.isChannelEnabled(context, channel)) return
+        sbn?.let { processNotification(context, it) }
+    }
+
+    private fun processNotification(context: Context, sbn: StatusBarNotification): Boolean {
+        val notification = sbn.notification
+        val channel = AutoChannel.forPackage(sbn.packageName) ?: return false
+        if (sbn.isOngoing) return false
+        if (!AutoBookkeepPrefs.isEnabled(context)) return false
+        if (!AutoBookkeepPrefs.isChannelEnabled(context, channel)) return false
 
         val raw = PaymentNotificationParser.extractText(notification)
-        val payment = PaymentNotificationParser.parse(channel, raw) ?: return
-        queuePayment(context, payment)
+        val payment = PaymentNotificationParser.parse(channel, raw) ?: return false
+        val fingerprint = "${sbn.key}:${sbn.postTime}:${raw.hashCode()}"
+        if (!AutoBookkeepPrefs.markNotificationIfNew(context, fingerprint)) return false
+        return queuePayment(context, payment)
+    }
+
+    companion object {
+        /**
+         * 扫描当前通知栏里仍然存在的通知并补记；用于服务曾被系统解绑、
+         * 或用户刚支付完就打开 App 的场景。已消失的通知无法回溯。
+         */
+        fun scanActiveNotifications(): Int {
+            val service = instance ?: return 0
+            val context = service.applicationContext ?: return 0
+            if (!AutoBookkeepPrefs.isEnabled(context)) return 0
+            val active = runCatching { service.activeNotifications?.toList().orEmpty() }
+                .getOrDefault(emptyList())
+            var queued = 0
+            active.forEach { sbn ->
+                if (service.processNotification(context, sbn)) queued++
+            }
+            if (queued > 0) Log.d("AutoBookkeep", "scan active queued $queued")
+            return queued
+        }
+
+        @Volatile
+        private var instance: AutoBookkeepService? = null
+    }
+
+    override fun onListenerConnected() {
+        instance = this
+    }
+
+    override fun onListenerDisconnected() {
+        instance = null
+        // 系统解绑后主动请求重连，减少后台漏记
+        runCatching {
+            requestRebind(ComponentName(this, AutoBookkeepService::class.java))
+        }
     }
 }
 

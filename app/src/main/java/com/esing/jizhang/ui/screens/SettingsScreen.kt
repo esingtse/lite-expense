@@ -517,7 +517,7 @@ fun SettingsScreen(
                         Text("自动记账", style = MaterialTheme.typography.titleSmall, color = palette.ink)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "支付宝、微信、美团、淘宝、抖音、快手、银行短信",
+                            "支付宝、微信、美团、淘宝、抖音、快手、招商银行、银行短信",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.muted
                         )

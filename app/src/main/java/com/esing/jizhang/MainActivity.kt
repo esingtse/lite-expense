@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
+import com.esing.jizhang.data.AutoBookkeepPrefs
 import com.esing.jizhang.data.AutoBookkeepService
 import com.esing.jizhang.data.LedgerViewModel
 import com.esing.jizhang.data.RecurringScheduler
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refresh()
         rebindAutoBookkeep()
+        scanActiveNotifications()
     }
 
     /** ColorOS 等在后台会解绑通知监听，回到 App 时主动请求重新绑定，避免漏记。 */
@@ -52,5 +54,17 @@ class MainActivity : ComponentActivity() {
                 ComponentName(this, AutoBookkeepService::class.java)
             )
         }
+    }
+
+    /** 等监听服务连上后，扫一遍通知栏里还存在的支付通知，补记刚发生的交易。 */
+    private fun scanActiveNotifications() {
+        if (!AutoBookkeepPrefs.isEnabled(this)) return
+        val hasAccess = NotificationManagerCompat.getEnabledListenerPackages(this)
+            .contains(packageName)
+        if (!hasAccess) return
+        window.decorView.postDelayed(
+            { AutoBookkeepService.scanActiveNotifications() },
+            1_200L
+        )
     }
 }

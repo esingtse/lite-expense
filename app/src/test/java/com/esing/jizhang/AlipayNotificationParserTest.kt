@@ -54,6 +54,33 @@ class PaymentNotificationParserTest {
     }
 
     @Test
+    fun `招商银行消费通知解析为支出`() {
+        val payment = parse(
+            AutoChannel.CMB,
+            "您尾号1234的信用卡于12月08日10:43在拼多多消费人民币20.40元"
+        )
+        assertEquals(TxType.EXPENSE, payment?.type)
+        assertEquals(20.40, payment?.amount ?: 0.0, 0.001)
+        assertEquals("expense-shopping", payment?.categoryId)
+    }
+
+    @Test
+    fun `招商银行入账通知解析为收入`() {
+        val payment = parse(
+            AutoChannel.CMB,
+            "您尾号1234的账户入账人民币100.00元，余额1000.00元"
+        )
+        assertEquals(TxType.INCOME, payment?.type)
+        assertEquals(100.0, payment?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `招商银行额度和优惠通知不记账`() {
+        assertNull(parse(AutoChannel.CMB, "您尾号1234的信用卡可用额度50000元"))
+        assertNull(parse(AutoChannel.CMB, "招商银行信用卡消费满100减20优惠活动"))
+    }
+
+    @Test
     fun `支付宝没有金额或方向时不记账`() {
         assertNull(parse(AutoChannel.ALIPAY, "欢迎使用支付宝"))
         assertNull(parse(AutoChannel.ALIPAY, "你已成功付款"))
