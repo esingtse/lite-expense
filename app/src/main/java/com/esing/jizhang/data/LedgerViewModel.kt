@@ -325,15 +325,29 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun testAutoNotify() {
+        val context = getApplication<Application>()
         val payment = ParsedPayment(
             type = TxType.EXPENSE,
             amount = 12.34,
             categoryId = "expense-food",
-            note = "测试午餐",
+            note = "午餐",
             channel = AutoChannel.ALIPAY
         )
-        AutoBookkeepNotifier.show(getApplication(), payment, "餐饮")
-        _messages.tryEmit("已发送测试提醒")
+        // 模拟一次完整的自动记账：写入待入账队列、发通知、刷新明细
+        AutoPendingStore(context).append(
+            LedgerRecord(
+                id = "auto-" + UUID.randomUUID().toString().take(12),
+                type = payment.type,
+                amount = payment.amount,
+                categoryId = payment.categoryId,
+                note = "测试自动记账 · ${payment.note}",
+                date = LocalDate.now(),
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        AutoBookkeepNotifier.show(context, payment, "餐饮")
+        refresh()
+        _messages.tryEmit("已模拟一笔自动记账：¥12.34 餐饮，可在明细中删除")
     }
 
     fun resetAutoDedupe() {

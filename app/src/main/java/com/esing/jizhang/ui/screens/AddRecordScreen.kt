@@ -49,6 +49,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -83,12 +84,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.LedgerRecord
+import com.esing.jizhang.data.NoteTagPrefs
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.AddTile
 import com.esing.jizhang.ui.components.CalculatorPad
@@ -156,6 +159,10 @@ fun AddRecordScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+    var hiddenTags by remember(categoryId) {
+        mutableStateOf(NoteTagPrefs.hidden(context, categoryId))
+    }
+    var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
     val voicePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -336,6 +343,21 @@ fun AddRecordScreen(
 
     val visibleCategories = remember(categories, type) {
         categories.filter { it.type == type }
+    }
+    val frequentNotes = remember(records, categoryId, hiddenTags) {
+        records.asSequence()
+            .filter { it.categoryId == categoryId && it.note.isNotBlank() }
+            .map { it.note.trim() }
+            .filter { it !in hiddenTags }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.value }
+                    .thenByDescending { it.key }
+            )
+            .take(10)
+            .map { it.key }
     }
     val selectedCategory = visibleCategories.firstOrNull { it.id == categoryId }
     val previewValue = Calculator.evaluate(Calculator.trimTrailingOperators(expression))
@@ -616,6 +638,35 @@ fun AddRecordScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.muted
                         )
+                        IconButton(
+                            onClick = { note = "" },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "清空备注",
+                                tint = palette.muted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (frequentNotes.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        frequentNotes.forEach { tag ->
+                            NoteTagChip(
+                                tag = tag,
+                                onClick = { note = tag },
+                                onDelete = { pendingDeleteTag = tag }
+                            )
+                        }
                     }
                 }
 
@@ -739,6 +790,21 @@ fun AddRecordScreen(
             onConfirm = {
                 onDelete(initial)
                 onClose()
+            }
+        )
+    }
+
+    pendingDeleteTag?.let { tag ->
+        ConfirmDialog(
+            title = "删除备注标签？",
+            message = "只会从快捷标签中移除「$tag」，不会删除历史账单。",
+            confirmLabel = "删除",
+            danger = true,
+            onDismiss = { pendingDeleteTag = null },
+            onConfirm = {
+                NoteTagPrefs.hide(context, categoryId, tag)
+                hiddenTags = hiddenTags + tag
+                pendingDeleteTag = null
             }
         )
     }
@@ -1056,6 +1122,52 @@ private fun VoiceHoldOverlay(
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 modifier = Modifier.widthIn(max = 260.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteTagChip(
+    tag: String,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = AppTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.brandSoft)
+    ) {
+        Row(
+            modifier = Modifier
+                .clickable(onClick = onClick)
+                .padding(start = 10.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Text(
+                tag,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.brandDeep,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 2.dp, end = 2.dp)
+                .size(15.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.85f))
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "删除备注标签",
+                tint = palette.muted,
+                modifier = Modifier.size(9.dp)
             )
         }
     }

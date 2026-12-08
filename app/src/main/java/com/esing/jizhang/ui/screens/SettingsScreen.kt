@@ -689,7 +689,7 @@ fun SettingsScreen(
                     Row(modifier = Modifier.padding(start = 8.dp)) {
                         TextButton(onClick = onTestAutoNotify) {
                             Text(
-                                "发送测试提醒",
+                                "测试自动记账",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.brand
                             )
@@ -958,12 +958,14 @@ fun SettingsScreen(
                         )
                     }
                 )
-                DataRow(
-                    icon = Icons.Filled.AutoAwesome,
-                    title = "载入示例数据",
-                    subtitle = "快速体验图表与统计功能",
-                    onClick = { showDemoConfirm = true }
-                )
+                if (state.records.isEmpty() && state.rules.isEmpty() && state.familyRecords.isEmpty()) {
+                    DataRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = "载入示例数据",
+                        subtitle = "快速体验图表与统计功能",
+                        onClick = { showDemoConfirm = true }
+                    )
+                }
                 DataRow(
                     icon = Icons.Filled.DeleteForever,
                     title = "清空所有账单",
