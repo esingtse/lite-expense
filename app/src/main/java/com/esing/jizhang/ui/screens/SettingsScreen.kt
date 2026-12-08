@@ -90,6 +90,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.esing.jizhang.data.AutoChannel
+import com.esing.jizhang.data.AutoBookkeepService
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.CsvCodec
 import com.esing.jizhang.data.ImportSummary
@@ -118,6 +119,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -185,6 +187,7 @@ fun SettingsScreen(
     var hasSmsPermission by remember { mutableStateOf(checkSmsPermission(context)) }
     var hasNotificationPermission by remember { mutableStateOf(checkNotificationPermission(context)) }
     var hasBatteryExemption by remember { mutableStateOf(checkBatteryExemption(context)) }
+    var listenerConnected by remember { mutableStateOf(AutoBookkeepService.isConnected()) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -193,11 +196,22 @@ fun SettingsScreen(
                 hasSmsPermission = checkSmsPermission(context)
                 hasNotificationPermission = checkNotificationPermission(context)
                 hasBatteryExemption = checkBatteryExemption(context)
+                listenerConnected = AutoBookkeepService.isConnected()
                 systemSpeechAvailable = SpeechRecognizer.isRecognitionAvailable(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 监听可能被 ROM 延迟绑定，停留本页时轮询一段时间确认连接状态
+    LaunchedEffect(autoEnabled, hasNotificationAccess) {
+        if (!autoEnabled || !hasNotificationAccess) return@LaunchedEffect
+        repeat(15) {
+            listenerConnected = AutoBookkeepService.isConnected()
+            if (listenerConnected) return@LaunchedEffect
+            delay(2_000L)
+        }
     }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
@@ -606,6 +620,40 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 "未开启通知使用权，点击去系统设置开启",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFB4690E),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFFB4690E),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (autoEnabled && hasNotificationAccess && !listenerConnected) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFF4E5))
+                                .clickable {
+                                    AutoBookkeepService.requestRebind(context)
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "通知监听未连接，可能漏记。点此在系统设置里关闭再打开通知使用权",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFFB4690E),
                                 modifier = Modifier.weight(1f)

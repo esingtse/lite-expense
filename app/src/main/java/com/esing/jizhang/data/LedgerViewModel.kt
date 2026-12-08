@@ -313,6 +313,13 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     fun setAutoBookkeep(enabled: Boolean) {
         AutoBookkeepPrefs.setEnabled(getApplication(), enabled)
         _autoEnabled.value = enabled
+        if (enabled) {
+            AutoBookkeepKeeper.schedule(getApplication())
+            AutoBookkeepKeeper.kick(getApplication(), 5L)
+            AutoBookkeepService.requestRebind(getApplication())
+        } else {
+            AutoBookkeepKeeper.cancel(getApplication())
+        }
         _messages.tryEmit(if (enabled) "已开启自动记账" else "已关闭自动记账")
     }
 
