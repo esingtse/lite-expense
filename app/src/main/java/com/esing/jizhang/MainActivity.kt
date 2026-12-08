@@ -64,7 +64,18 @@ class MainActivity : ComponentActivity() {
         if (!hasAccess) return
         window.decorView.postDelayed(
             { AutoBookkeepService.scanActiveNotifications() },
-            1_200L
+            1_000L
         )
+        window.decorView.postDelayed(
+            { AutoBookkeepService.scanActiveNotifications() },
+            3_500L
+        )
+        window.decorView.postDelayed(
+            { AutoBookkeepService.scanActiveNotifications() },
+            8_000L
+        )
+        listOf(2_000L, 6_000L, 15_000L, 30_000L).forEach { delay ->
+            window.decorView.postDelayed({ rebindAutoBookkeep() }, delay)
+        }
     }
 }

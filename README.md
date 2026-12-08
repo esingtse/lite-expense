@@ -2,7 +2,7 @@
 
 一个本地优先、原生 Android 的记账 App，使用 Kotlin + Jetpack Compose 开发。账本默认只保存在手机，开启同步后可每天备份到自己的服务器。
 
-当前版本：**1.5.7**（`versionCode 35`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
+当前版本：**1.5.8**（`versionCode 36`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
 
 ## 功能
 

@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -14,7 +16,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import com.esing.jizhang.util.roundMoney
 
@@ -59,6 +63,8 @@ data class ParsedPayment(
 object PaymentNotificationParser {
     private val amountPatterns = listOf(
         Regex("""(?:¥|￥)\s*([0-9]+(?:\.[0-9]{1,2})?)"""),
+        Regex("""([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:人民币|RMB|CNY)"""),
+        Regex("""(?:人民币|RMB|CNY)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""),
         Regex("""([0-9]+(?:\.[0-9]{1,2})?)\s*元"""),
         Regex("""(?:实付|支付|付款|金额)[：:]?\s*(?:¥|￥)?\s*([0-9]+(?:\.[0-9]{1,2})?)""")
     )
@@ -130,7 +136,7 @@ object PaymentNotificationParser {
         AutoChannel.DOUYIN,
         AutoChannel.KUAISHOU -> paymentHints.any(text::contains)
         AutoChannel.CMB -> listOf(
-            "消费", "支出", "扣款", "入账", "到账", "收款", "支付", "转账", "转出"
+            "消费", "支出", "扣款", "入账", "到账", "收款", "支付", "转账", "转出", "退款"
         ).any(text::contains)
         AutoChannel.BANK_SMS -> false
     }
@@ -267,7 +273,7 @@ object AutoBookkeepPrefs {
     private const val KEY_RECENT = "recent"
     private const val KEY_SEEN = "seen_notifications"
     private const val KEY_CHANNEL_PREFIX = "channel_"
-    private const val DEDUPE_WINDOW_MS = 120_000L
+    private const val DEDUPE_WINDOW_MS = 600_000L
     private const val SEEN_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
     fun isEnabled(context: Context): Boolean =
@@ -292,7 +298,7 @@ object AutoBookkeepPrefs {
 
     /**
      * 同一笔交易可能同时产生 App 通知和银行短信，因此同时用「来源指纹」和
-     * 「金额指纹」去重；任一指纹在 2 分钟内出现过就跳过。
+     * 「金额指纹」去重；任一指纹在 10 分钟内出现过就跳过。
      */
     @Synchronized
     fun shouldSkip(context: Context, fingerprints: List<String>): Boolean {
@@ -424,21 +430,28 @@ private fun dedupeKeys(payment: ParsedPayment): List<String> {
     )
 }
 
-private fun queuePayment(context: Context, payment: ParsedPayment): Boolean {
+private fun queuePayment(
+    context: Context,
+    payment: ParsedPayment,
+    timestamp: Long = System.currentTimeMillis()
+): Boolean {
     if (AutoBookkeepPrefs.shouldSkip(context, dedupeKeys(payment))) return false
     val note = if (payment.channel == AutoChannel.BANK_SMS) {
         payment.note
     } else {
         "${payment.channel.shortLabel} · ${payment.note}".take(40)
     }
+    val date = Instant.ofEpochMilli(timestamp)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
     val record = LedgerRecord(
         id = "auto-" + UUID.randomUUID().toString().take(12),
         type = payment.type,
         amount = payment.amount,
         categoryId = payment.categoryId,
         note = note,
-        date = LocalDate.now(),
-        createdAt = System.currentTimeMillis()
+        date = date,
+        createdAt = timestamp
     )
     AutoPendingStore(context).append(record)
     AutoBookkeepBus.notifyChanged()
@@ -453,10 +466,14 @@ private fun queuePayment(context: Context, payment: ParsedPayment): Boolean {
 class AutoBookkeepService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val context = applicationContext ?: return
-        sbn?.let { processNotification(context, it) }
+        sbn?.let { processNotification(context, it, null) }
     }
 
-    private fun processNotification(context: Context, sbn: StatusBarNotification): Boolean {
+    private fun processNotification(
+        context: Context,
+        sbn: StatusBarNotification,
+        existingByDate: MutableMap<LocalDate, MutableSet<String>>?
+    ): Boolean {
         val notification = sbn.notification
         val channel = AutoChannel.forPackage(sbn.packageName) ?: return false
         if (sbn.isOngoing) return false
@@ -467,7 +484,22 @@ class AutoBookkeepService : NotificationListenerService() {
         val payment = PaymentNotificationParser.parse(channel, raw) ?: return false
         val fingerprint = "${sbn.key}:${sbn.postTime}:${raw.hashCode()}"
         if (!AutoBookkeepPrefs.markNotificationIfNew(context, fingerprint)) return false
-        return queuePayment(context, payment)
+
+        val timestamp = sbn.postTime
+        if (existingByDate != null) {
+            val date = Instant.ofEpochMilli(timestamp)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+            val keys = existingByDate.getOrPut(date) { mutableSetOf() }
+            val key = "${payment.type.name}|${payment.amount}"
+            if (key in keys) return false
+            if (queuePayment(context, payment, timestamp)) {
+                keys += key
+                return true
+            }
+            return false
+        }
+        return queuePayment(context, payment, timestamp)
     }
 
     companion object {
@@ -481,11 +513,20 @@ class AutoBookkeepService : NotificationListenerService() {
             if (!AutoBookkeepPrefs.isEnabled(context)) return 0
             val active = runCatching { service.activeNotifications?.toList().orEmpty() }
                 .getOrDefault(emptyList())
+
+            val existingByDate = mutableMapOf<LocalDate, MutableSet<String>>()
+            fun remember(record: LedgerRecord) {
+                existingByDate.getOrPut(record.date) { mutableSetOf() } +=
+                    "${record.type.name}|${record.amount}"
+            }
+            LedgerStorage(context).load().records.forEach(::remember)
+            AutoPendingStore(context).pending().forEach(::remember)
+
             var queued = 0
             active.forEach { sbn ->
-                if (service.processNotification(context, sbn)) queued++
+                if (service.processNotification(context, sbn, existingByDate)) queued++
             }
-            if (queued > 0) Log.d("AutoBookkeep", "scan active queued $queued")
+            Log.d("AutoBookkeep", "scan active=${active.size} queued=$queued")
             return queued
         }
 
@@ -495,6 +536,11 @@ class AutoBookkeepService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        // 刚连上时补扫一次通知栏，覆盖服务被解绑期间到达的通知
+        Handler(Looper.getMainLooper()).postDelayed(
+            { scanActiveNotifications() },
+            800L
+        )
     }
 
     override fun onListenerDisconnected() {

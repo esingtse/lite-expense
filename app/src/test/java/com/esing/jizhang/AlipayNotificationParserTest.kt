@@ -81,6 +81,46 @@ class PaymentNotificationParserTest {
     }
 
     @Test
+    fun `招商银行人民币后缀的消费通知`() {
+        val payment = parse(
+            AutoChannel.CMB,
+            "招商银行 信用卡通知：您尾号5756的招行信用卡消费20.00人民币。"
+        )
+        assertEquals(TxType.EXPENSE, payment?.type)
+        assertEquals(20.00, payment?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `招商银行退款通知解析为收入`() {
+        val payment = parse(
+            AutoChannel.CMB,
+            "招商银行 信用卡通知：您尾号5756的招行信用卡发生退款，金额15.90人民币。"
+        )
+        assertEquals(TxType.INCOME, payment?.type)
+        assertEquals(15.90, payment?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `支付宝拼多多15块9免密支付`() {
+        val payment = parse(
+            AutoChannel.ALIPAY,
+            "交易提醒 你在拼多多平台商户有一笔15.90元的免密/自动扣款支付，点击领取2个支付宝积分。"
+        )
+        assertEquals(TxType.EXPENSE, payment?.type)
+        assertEquals(15.90, payment?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `支付宝普通支出提醒`() {
+        val payment = parse(
+            AutoChannel.ALIPAY,
+            "交易提醒 你有一笔20.00元的支出，点击领3元电费红包。"
+        )
+        assertEquals(TxType.EXPENSE, payment?.type)
+        assertEquals(20.00, payment?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
     fun `支付宝没有金额或方向时不记账`() {
         assertNull(parse(AutoChannel.ALIPAY, "欢迎使用支付宝"))
         assertNull(parse(AutoChannel.ALIPAY, "你已成功付款"))
