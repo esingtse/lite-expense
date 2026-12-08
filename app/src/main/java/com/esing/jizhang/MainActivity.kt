@@ -1,14 +1,12 @@
 package com.esing.jizhang
 
-import android.content.ComponentName
 import android.os.Bundle
-import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
+import com.esing.jizhang.data.AutoBookkeepKeeper
 import com.esing.jizhang.data.AutoBookkeepPrefs
 import com.esing.jizhang.data.AutoBookkeepService
 import com.esing.jizhang.data.LedgerViewModel
@@ -32,6 +30,9 @@ class MainActivity : ComponentActivity() {
         if (SyncPreferences(this).load().enabled) {
             SyncScheduler.schedule(this)
         }
+        if (AutoBookkeepPrefs.isEnabled(this)) {
+            AutoBookkeepKeeper.schedule(this)
+        }
         setContent {
             JizhangApp(viewModel)
         }
@@ -40,42 +41,32 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refresh()
-        rebindAutoBookkeep()
-        scanActiveNotifications()
-    }
-
-    /** ColorOS 等在后台会解绑通知监听，回到 App 时主动请求重新绑定，避免漏记。 */
-    private fun rebindAutoBookkeep() {
-        val hasAccess = NotificationManagerCompat.getEnabledListenerPackages(this)
-            .contains(packageName)
-        if (!hasAccess) return
-        runCatching {
-            NotificationListenerService.requestRebind(
-                ComponentName(this, AutoBookkeepService::class.java)
-            )
+        if (AutoBookkeepPrefs.isEnabled(this)) {
+            AutoBookkeepKeeper.schedule(this)
+            rebindAutoBookkeep()
+            scanActiveNotifications()
         }
     }
 
-    /** 等监听服务连上后，扫一遍通知栏里还存在的支付通知，补记刚发生的交易。 */
+    /** ROM 可能在后台解绑通知监听，回到 App 时主动请求重新绑定，避免漏记。 */
+    private fun rebindAutoBookkeep() {
+        AutoBookkeepService.requestRebind(this)
+    }
+
+    /** 在重绑后的多个时间点补扫通知栏，覆盖系统绑定有延迟的情况。 */
     private fun scanActiveNotifications() {
-        if (!AutoBookkeepPrefs.isEnabled(this)) return
-        val hasAccess = NotificationManagerCompat.getEnabledListenerPackages(this)
-            .contains(packageName)
-        if (!hasAccess) return
-        window.decorView.postDelayed(
-            { AutoBookkeepService.scanActiveNotifications() },
-            1_000L
-        )
-        window.decorView.postDelayed(
-            { AutoBookkeepService.scanActiveNotifications() },
-            3_500L
-        )
-        window.decorView.postDelayed(
-            { AutoBookkeepService.scanActiveNotifications() },
-            8_000L
-        )
-        listOf(2_000L, 6_000L, 15_000L, 30_000L).forEach { delay ->
-            window.decorView.postDelayed({ rebindAutoBookkeep() }, delay)
+        if (!AutoBookkeepService.hasNotificationAccess(this)) return
+        listOf(1_000L, 3_500L, 8_000L, 15_000L, 30_000L).forEach { delay ->
+            window.decorView.postDelayed(
+                { AutoBookkeepService.scanActiveNotifications() },
+                delay
+            )
+        }
+        listOf(500L, 2_000L, 6_000L, 15_000L, 30_000L).forEach { delay ->
+            window.decorView.postDelayed(
+                { AutoBookkeepService.requestRebind(this) },
+                delay
+            )
         }
     }
 }

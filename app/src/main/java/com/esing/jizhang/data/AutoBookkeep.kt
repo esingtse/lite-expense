@@ -12,6 +12,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.telephony.SmsMessage
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.asSharedFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,6 +22,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import com.esing.jizhang.util.roundMoney
+
+/** 同一笔交易的跨渠道去重窗口。 */
+internal const val AUTO_DEDUPE_WINDOW_MS = 10L * 60 * 1000
 
 /** 自动记账支持的来源渠道。 */
 enum class AutoChannel(
@@ -273,7 +277,7 @@ object AutoBookkeepPrefs {
     private const val KEY_RECENT = "recent"
     private const val KEY_SEEN = "seen_notifications"
     private const val KEY_CHANNEL_PREFIX = "channel_"
-    private const val DEDUPE_WINDOW_MS = 600_000L
+    private const val DEDUPE_WINDOW_MS = AUTO_DEDUPE_WINDOW_MS
     private const val SEEN_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
     fun isEnabled(context: Context): Boolean =
@@ -470,6 +474,24 @@ private fun queuePayment(
     return true
 }
 
+/** 补扫通知栏时用于判断「是否已经记过这一笔」的线索。 */
+internal data class RecordedHint(val type: TxType, val amount: Double, val createdAt: Long)
+
+/**
+ * 同一笔交易在不同渠道的时间戳可能相差几分钟，只有同类型、同金额且
+ * 在去重窗口内才视为重复；超出窗口的同额消费仍会正常入账。
+ */
+internal fun isDuplicateTransaction(
+    type: TxType,
+    amount: Double,
+    timestamp: Long,
+    hints: List<RecordedHint>
+): Boolean = hints.any {
+    it.type == type &&
+        it.amount == amount &&
+        kotlin.math.abs(it.createdAt - timestamp) <= AUTO_DEDUPE_WINDOW_MS
+}
+
 /**
  * 监听支付宝、微信、美团、淘宝、抖音、快手的通知，把支付类通知转成待入账记录。
  * 需要用户在系统「通知使用权」里手动授予本应用权限。
@@ -483,7 +505,7 @@ class AutoBookkeepService : NotificationListenerService() {
     private fun processNotification(
         context: Context,
         sbn: StatusBarNotification,
-        existingByDate: MutableMap<LocalDate, MutableSet<String>>?
+        recordedHints: MutableList<RecordedHint>?
     ): Boolean {
         val notification = sbn.notification
         val channel = AutoChannel.forPackage(sbn.packageName) ?: return false
@@ -503,18 +525,13 @@ class AutoBookkeepService : NotificationListenerService() {
         }
 
         val timestamp = sbn.postTime
-        if (existingByDate != null) {
-            val date = Instant.ofEpochMilli(timestamp)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-            val keys = existingByDate.getOrPut(date) { mutableSetOf() }
-            val key = "${payment.type.name}|${payment.amount}"
-            if (key in keys) {
-                Log.d("AutoBookkeep", "already recorded today ${payment.type} ${payment.amount}")
+        if (recordedHints != null) {
+            if (isDuplicateTransaction(payment.type, payment.amount, timestamp, recordedHints)) {
+                Log.d("AutoBookkeep", "already recorded nearby ${payment.type} ${payment.amount}")
                 return false
             }
             if (queuePayment(context, payment, timestamp)) {
-                keys += key
+                recordedHints += RecordedHint(payment.type, payment.amount, timestamp)
                 return true
             }
             return false
@@ -539,20 +556,35 @@ class AutoBookkeepService : NotificationListenerService() {
             val active = runCatching { service.activeNotifications?.toList().orEmpty() }
                 .getOrDefault(emptyList())
 
-            val existingByDate = mutableMapOf<LocalDate, MutableSet<String>>()
+            val recordedHints = mutableListOf<RecordedHint>()
             fun remember(record: LedgerRecord) {
-                existingByDate.getOrPut(record.date) { mutableSetOf() } +=
-                    "${record.type.name}|${record.amount}"
+                recordedHints += RecordedHint(record.type, record.amount, record.createdAt)
             }
             LedgerStorage(context).load().records.forEach(::remember)
             AutoPendingStore(context).pending().forEach(::remember)
 
             var queued = 0
             active.forEach { sbn ->
-                if (service.processNotification(context, sbn, existingByDate)) queued++
+                if (service.processNotification(context, sbn, recordedHints)) queued++
             }
             Log.d("AutoBookkeep", "scan active=${active.size} queued=$queued")
             return queued
+        }
+
+        /** 监听服务是否仍与系统保持连接；被解绑时为 false。 */
+        fun isConnected(): Boolean = instance != null
+
+        /** 用户是否已在系统里授予通知使用权。 */
+        fun hasNotificationAccess(context: Context): Boolean =
+            NotificationManagerCompat.getEnabledListenerPackages(context)
+                .contains(context.packageName)
+
+        /** 请求系统重新绑定通知监听。应用更新、开机或被 ROM 解绑后需要主动调用。 */
+        fun requestRebind(context: Context) {
+            if (!hasNotificationAccess(context)) return
+            runCatching {
+                requestRebind(ComponentName(context, AutoBookkeepService::class.java))
+            }
         }
 
         @Volatile
