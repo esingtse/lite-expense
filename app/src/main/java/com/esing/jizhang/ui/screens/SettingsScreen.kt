@@ -123,10 +123,7 @@ import com.esing.jizhang.util.VoiceEngine
 import com.esing.jizhang.util.VoiceEnginePrefs
 import com.esing.jizhang.util.formatAmount
 import java.io.File
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -192,6 +189,20 @@ fun SettingsScreen(
     var updateProgress by remember { mutableStateOf(0f) }
     var pendingApk by remember { mutableStateOf<File?>(null) }
     var showInstallPermission by remember { mutableStateOf(false) }
+    var syncSuccess by remember { mutableStateOf(false) }
+    var waitingForSync by remember { mutableStateOf(false) }
+
+    // 手动同步完成且成功后，短暂显示绿色「同步成功」
+    LaunchedEffect(syncStatus) {
+        if (waitingForSync && !syncStatus.syncing) {
+            waitingForSync = false
+            if (syncStatus.lastOk) {
+                syncSuccess = true
+                delay(5_000L)
+                syncSuccess = false
+            }
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasNotificationAccess by remember {
@@ -816,18 +827,12 @@ fun SettingsScreen(
                         .padding(start = 4.dp, end = 8.dp, top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "手机号：${phone?.let { UserIdentity.masked(it) } ?: "未绑定"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.ink
-                        )
-                        Text(
-                            "重装后输入同一号码可取回备份",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted
-                        )
-                    }
+                    Text(
+                        "手机号：${phone?.let { UserIdentity.masked(it) } ?: "未绑定"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.ink,
+                        modifier = Modifier.weight(1f)
+                    )
                     TextButton(onClick = { showPhoneDialog = true }) {
                         Text(
                             if (phone == null) "绑定" else "更换",
@@ -836,32 +841,21 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "服务器：${syncConfig.serverUrl.ifBlank { "未设置" }}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.muted,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                if (syncConfig.enabled) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "设备：${syncConfig.deviceName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-
                 Spacer(Modifier.height(4.dp))
                 DataRow(
                     icon = Icons.Filled.Sync,
-                    title = if (syncStatus.syncing) "正在同步…" else "立即同步",
-                    subtitle = syncStatusText(syncStatus),
+                    title = "立即同步",
+                    subtitle = when {
+                        syncSuccess -> "同步成功"
+                        syncStatus.syncing -> "正在同步…"
+                        else -> null
+                    },
+                    subtitleColor = if (syncSuccess) palette.income else null,
                     onClick = {
                         if (!syncConfig.enabled) {
                             onMessage("请先开启自动同步")
                         } else if (!syncStatus.syncing) {
+                            waitingForSync = true
                             onSyncNow()
                         }
                     }
@@ -869,13 +863,11 @@ fun SettingsScreen(
                 DataRow(
                     icon = Icons.Filled.Restore,
                     title = "从服务器恢复",
-                    subtitle = "用该手机号的最新备份覆盖本机",
                     onClick = { showRestoreConfirm = true }
                 )
                 DataRow(
                     icon = Icons.Filled.Settings,
                     title = "同步服务器设置",
-                    subtitle = "修改地址与访问令牌",
                     onClick = { showSyncDialog = true }
                 )
             }
@@ -935,11 +927,6 @@ fun SettingsScreen(
                 DataRow(
                     icon = Icons.Filled.SystemUpdate,
                     title = "检查更新",
-                    subtitle = when {
-                        updateDownloading -> "正在下载安装包… ${(updateProgress * 100).toInt()}%"
-                        updateChecking -> "正在检查新版本…"
-                        else -> "当前 v$versionName，点击检查新版本"
-                    },
                     onClick = {
                         if (!updateChecking && !updateDownloading) {
                             updateChecking = true
@@ -1285,16 +1272,6 @@ fun SettingsScreen(
     }
 }
 
-private fun syncStatusText(status: SyncStatus): String {
-    if (status.syncing) return "正在上传账本快照…"
-    if (status.lastSyncAt <= 0L) return "还没有同步记录"
-    val time = Instant.ofEpochMilli(status.lastSyncAt)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-    val prefix = if (status.lastOk) "上次成功 $time" else "上次失败 $time"
-    return if (status.lastMessage.isBlank()) prefix else "$prefix · ${status.lastMessage}"
-}
-
 @Composable
 private fun CategoryManagementPager(
     categories: List<Category>,
@@ -1530,6 +1507,7 @@ private fun DataRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
+    subtitleColor: Color? = null,
     danger: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -1564,7 +1542,11 @@ private fun DataRow(
             )
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.muted)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = subtitleColor ?: palette.muted
+                )
             }
         }
         Icon(
