@@ -25,13 +25,15 @@ android {
         minSdk = 26
         targetSdk = 36
         // 每次发版必须递增 versionCode，并同步更新 versionName
-        versionCode = 43
-        versionName = "1.6.5"
+        versionCode = 44
+        versionName = "1.6.6"
         buildConfigField("String", "IFLYTEK_APP_ID", "\"${localValue("iflytek.appId")}\"")
         buildConfigField("String", "IFLYTEK_API_KEY", "\"${localValue("iflytek.apiKey")}\"")
         buildConfigField("String", "IFLYTEK_API_SECRET", "\"${localValue("iflytek.apiSecret")}\"")
         buildConfigField("String", "SYNC_SERVER", "\"${localValue("sync.server")}\"")
         buildConfigField("String", "SYNC_TOKEN", "\"${localValue("sync.token")}\"")
+        // 检查更新默认复用同步服务器；也可单独指定静态更新站点
+        buildConfigField("String", "UPDATE_SERVER", "\"${localValue("update.server")}\"")
     }
 
     signingConfigs {
@@ -98,6 +100,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

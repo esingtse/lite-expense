@@ -18,6 +18,7 @@ DATA_DIR = os.environ.get("DATA_DIR", "/data")
 KEEP_FILES = max(1, int(os.environ.get("KEEP_FILES", "7")))
 MAX_BODY = int(os.environ.get("MAX_BODY", str(32 * 1024 * 1024)))
 PORT = int(os.environ.get("PORT", "8787"))
+UPDATE_DIR = os.environ.get("UPDATE_DIR", "/update")
 LOCK = threading.Lock()
 
 
@@ -199,10 +200,61 @@ class Handler(BaseHTTPRequestHandler):
         expected = f"Bearer {TOKEN}"
         return hmac.compare_digest(header.encode("utf-8"), expected.encode("utf-8"))
 
+    def _update_manifest(self):
+        """读取更新目录里的 version.json；没有清单时返回 None。"""
+        try:
+            with open(os.path.join(UPDATE_DIR, "version.json"), "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            return None
+        if isinstance(data, dict) and int(data.get("versionCode") or 0) > 0 and data.get("apk"):
+            return data
+        return None
+
+    def _serve_update_manifest(self):
+        manifest = self._update_manifest()
+        if manifest is None:
+            return self._json(404, {"ok": False, "error": "no update manifest"})
+        payload = dict(manifest)
+        payload.setdefault("ok", True)
+        return self._json(200, payload)
+
+    def _serve_update_apk(self):
+        manifest = self._update_manifest()
+        name = safe_name(str(manifest.get("apk", "")), "") if manifest else ""
+        if not name.endswith(".apk"):
+            return self._json(404, {"ok": False, "error": "no apk"})
+        path = os.path.join(UPDATE_DIR, name)
+        try:
+            size = os.path.getsize(path)
+            handle = open(path, "rb")
+        except OSError:
+            return self._json(404, {"ok": False, "error": "no apk"})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.android.package-archive")
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            with handle:
+                while True:
+                    chunk = handle.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/health":
             return self._json(200, {"ok": True, "service": "jizhang-sync", "time": iso_now()})
+        if path == "/api/version":
+            return self._serve_update_manifest()
+        if path in ("/api/apk", "/jizhang.apk"):
+            # /jizhang.apk 让清单里的相对路径在静态站点和内置服务下都能用
+            return self._serve_update_apk()
         if path == "/":
             devices = device_summary()
             rows = []
