@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -76,6 +77,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +112,7 @@ import com.esing.jizhang.data.TxType
 import com.esing.jizhang.data.UpdateClient
 import com.esing.jizhang.data.UpdateInfo
 import com.esing.jizhang.ui.components.CategoryAvatar
+import com.esing.jizhang.ui.components.AppTopBar
 import com.esing.jizhang.ui.components.CategoryEditorDialog
 import com.esing.jizhang.ui.components.ConfirmDialog
 import com.esing.jizhang.ui.components.EmojiPickerDialog
@@ -192,6 +195,9 @@ fun SettingsScreen(
     var showInstallPermission by remember { mutableStateOf(false) }
     var syncSuccess by remember { mutableStateOf(false) }
     var waitingForSync by remember { mutableStateOf(false) }
+    // 我的页只保留入口，点进去再展示具体设置
+    var section by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = section != null) { section = null }
 
     // 手动同步完成且成功后，短暂显示绿色「同步成功」
     LaunchedEffect(syncStatus) {
@@ -312,6 +318,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(bottom = 124.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
+        if (section == null) {
         item(key = "title") {
             Column(
                 modifier = Modifier
@@ -387,27 +394,64 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "family") {
+        item(key = "entries") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(
-                    icon = Icons.Filled.Groups,
-                    title = "家庭账本",
-                    onClick = onOpenFamily
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        tint = Color(0xFFC4CBD4),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                DataRow(icon = Icons.Filled.Groups, title = "家庭账本", onClick = onOpenFamily)
+                DataRow(icon = Icons.Filled.Palette, title = "外观主题", onClick = { section = "appearance" })
+                DataRow(icon = Icons.Filled.Category, title = "分类管理", onClick = { section = "categories" })
+                DataRow(icon = Icons.Filled.Repeat, title = "定时记账", onClick = { section = "recurring" })
+                DataRow(icon = Icons.Filled.NotificationsActive, title = "自动记账", onClick = { section = "auto" })
+                DataRow(icon = Icons.Filled.RecordVoiceOver, title = "语音识别", onClick = { section = "voice" })
+                DataRow(icon = Icons.Filled.Sync, title = "同步备份", onClick = { section = "sync" })
+                DataRow(icon = Icons.Filled.Storage, title = "数据管理", onClick = { section = "data" })
+                DataRow(icon = Icons.Filled.Info, title = "关于轻记账", trailing = "v$versionName", onClick = { section = "about" })
+            }
+        }
+        } else {
+            item(key = "sectionTop") {
+                AppTopBar(
+                    title = when (section) {
+                        "appearance" -> "外观主题"
+                        "categories" -> "分类管理"
+                        "recurring" -> "定时记账"
+                        "auto" -> "自动记账"
+                        "voice" -> "语音识别"
+                        "sync" -> "同步备份"
+                        "data" -> "数据管理"
+                        else -> "关于轻记账"
+                    },
+                    onBack = { section = null },
+                    actions = {
+                        // 与下方卡片右缘（18dp）对齐
+                        Box(Modifier.padding(end = 6.dp)) {
+                            when (section) {
+                                "categories" -> HeaderAction("添加分类") { showCategoryDialog = true }
+                                "recurring" -> HeaderAction("添加") { onOpenRuleEditor(null) }
+                                "auto" -> Switch(
+                                    checked = autoEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && !hasNotificationPermission) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        onAutoBookkeepChange(enabled)
+                                    }
+                                )
+                                "sync" -> Switch(checked = syncConfig.enabled, onCheckedChange = onToggleSync)
+                                "about" -> Text(
+                                    "v$versionName",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.muted
+                                )
+                                else -> Unit
+                            }
+                        }
+                    }
+                )
             }
         }
 
-        item(key = "appearance") {
+        if (section == "appearance") item(key = "appearance") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.Palette, title = "外观主题")
-                Spacer(Modifier.height(12.dp))
                 AllPalettes.chunked(3).forEach { rowPalettes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -453,12 +497,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "categories") {
+        if (section == "categories") item(key = "categories") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.Category, title = "分类管理") {
-                    HeaderAction("添加分类") { showCategoryDialog = true }
-                }
-                Spacer(Modifier.height(12.dp))
                 SegmentedControl(
                     options = listOf(TxType.EXPENSE, TxType.INCOME),
                     selected = categoryType,
@@ -477,12 +517,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "recurring") {
+        if (section == "recurring") item(key = "recurring") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.Repeat, title = "定时记账") {
-                    HeaderAction("添加") { onOpenRuleEditor(null) }
-                }
-                Spacer(Modifier.height(8.dp))
                 if (state.rules.isEmpty()) {
                     Row(
                         modifier = Modifier
@@ -519,22 +555,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "auto") {
+        if (section == "auto") item(key = "auto") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.NotificationsActive, title = "自动记账") {
-                    Switch(
-                        checked = autoEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled && !hasNotificationPermission) {
-                                notificationPermissionLauncher.launch(
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                )
-                            }
-                            onAutoBookkeepChange(enabled)
-                        }
-                    )
-                }
-
                 if (autoEnabled) {
                     Spacer(Modifier.height(10.dp))
                     Text(
@@ -791,10 +813,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "voice") {
+        if (section == "voice") item(key = "voice") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.RecordVoiceOver, title = "语音识别")
-                Spacer(Modifier.height(12.dp))
                 SegmentedControl(
                     options = VoiceEngine.entries,
                     selected = voiceEngine,
@@ -814,15 +834,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "sync") {
+        if (section == "sync") item(key = "sync") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.Sync, title = "同步备份") {
-                    Switch(
-                        checked = syncConfig.enabled,
-                        onCheckedChange = onToggleSync
-                    )
-                }
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -875,10 +888,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "data") {
+        if (section == "data") item(key = "data") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.Storage, title = "数据管理")
-                Spacer(Modifier.height(6.dp))
                 DataRow(
                     icon = Icons.Filled.FileDownload,
                     title = "导出 CSV",
@@ -916,16 +927,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "about") {
+        if (section == "about") item(key = "about") {
             SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                BlockHeader(icon = Icons.Filled.Info, title = "关于轻记账") {
-                    Text(
-                        "v$versionName",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
                 DataRow(
                     icon = Icons.Filled.SystemUpdate,
                     title = "检查更新",
@@ -1511,6 +1514,7 @@ private fun DataRow(
     subtitle: String? = null,
     subtitleColor: Color? = null,
     danger: Boolean = false,
+    trailing: String? = null,
     onClick: () -> Unit
 ) {
     val palette = AppTheme.colors
@@ -1551,54 +1555,16 @@ private fun DataRow(
                 )
             }
         }
+        if (trailing != null) {
+            Text(trailing, style = MaterialTheme.typography.labelSmall, color = palette.muted)
+            Spacer(Modifier.width(6.dp))
+        }
         Icon(
             Icons.Filled.ChevronRight,
             contentDescription = null,
             tint = Color(0xFFC4CBD4),
             modifier = Modifier.size(18.dp)
         )
-    }
-}
-
-/** 功能块统一标题：38dp 图标容器 + titleMedium 标题，保证各卡片的图标与文字在同一基线。 */
-@Composable
-private fun BlockHeader(
-    icon: ImageVector,
-    title: String,
-    onClick: (() -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    val palette = AppTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(38.dp * palette.avatarRatio))
-                .background(palette.brandSoft),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = palette.brand,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-        Spacer(Modifier.width(11.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            color = palette.ink,
-            modifier = Modifier.weight(1f)
-        )
-        trailing?.invoke()
     }
 }
 
@@ -1612,7 +1578,7 @@ private fun HeaderAction(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(start = 8.dp, end = 0.dp, top = 4.dp, bottom = 4.dp)
     )
 }
 
