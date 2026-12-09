@@ -25,8 +25,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // 每次发版必须递增 versionCode，并同步更新 versionName
-        versionCode = 44
-        versionName = "1.6.6"
+        versionCode = 45
+        versionName = "1.6.7"
         buildConfigField("String", "IFLYTEK_APP_ID", "\"${localValue("iflytek.appId")}\"")
         buildConfigField("String", "IFLYTEK_API_KEY", "\"${localValue("iflytek.apiKey")}\"")
         buildConfigField("String", "IFLYTEK_API_SECRET", "\"${localValue("iflytek.apiSecret")}\"")
