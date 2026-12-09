@@ -1,6 +1,5 @@
 package com.esing.jizhang.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.esing.jizhang.data.LedgerState
+import com.esing.jizhang.ui.components.HeroBackdrop
 import com.esing.jizhang.ui.components.SoftCard
 import com.esing.jizhang.ui.components.YearPickerDialog
 import com.esing.jizhang.ui.theme.AppTheme
@@ -103,18 +103,12 @@ fun MonthlyScreen(
                 modifier = Modifier
                     .padding(horizontal = 18.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(palette.heroRadius))
                     .background(
                         Brush.linearGradient(listOf(palette.gradientStart, palette.gradientEnd))
                     )
             ) {
-                Canvas(Modifier.matchParentSize()) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.07f),
-                        radius = 130.dp.toPx(),
-                        center = androidx.compose.ui.geometry.Offset(size.width + 30.dp.toPx(), 10.dp.toPx())
-                    )
-                }
+                HeroBackdrop(palette.heroPattern, Modifier.matchParentSize())
                 Column(Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(

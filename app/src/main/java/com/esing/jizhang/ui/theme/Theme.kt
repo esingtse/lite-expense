@@ -1,17 +1,31 @@
 package com.esing.jizhang.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.esing.jizhang.data.ThemeKey
+
+/** 每个主题除配色外的装饰纹理，绘制在渐变头图上 */
+enum class HeroPattern {
+    BUBBLES,
+    WAVES,
+    GLOW,
+    PETALS,
+    STRIPES,
+    GRID
+}
 
 data class AppPalette(
     val key: ThemeKey,
@@ -26,7 +40,16 @@ data class AppPalette(
     val muted: Color = Color(0xFF8A94A6),
     val line: Color = Color(0xFFEDF0F4),
     val expense: Color = Color(0xFFE5484D),
-    val income: Color = Color(0xFF149E72)
+    val income: Color = Color(0xFF149E72),
+    // 以下为风格差异：圆角、头像比例、字重与头图纹理
+    val cardRadius: Dp = 22.dp,
+    val heroRadius: Dp = 30.dp,
+    val buttonRadius: Dp = 16.dp,
+    val avatarRatio: Float = 0.38f,
+    val cardElevation: Dp = 1.dp,
+    val titleWeight: FontWeight = FontWeight.SemiBold,
+    val titleSpacing: Float = 0f,
+    val heroPattern: HeroPattern = HeroPattern.BUBBLES
 )
 
 val MintPalette = AppPalette(
@@ -35,7 +58,15 @@ val MintPalette = AppPalette(
     brandDeep = Color(0xFF077054),
     brandSoft = Color(0xFFE4F7F0),
     gradientStart = Color(0xFF0B8A67),
-    gradientEnd = Color(0xFF3FCB9E)
+    gradientEnd = Color(0xFF3FCB9E),
+    background = Color(0xFFF2F7F4),
+    cardRadius = 24.dp,
+    heroRadius = 30.dp,
+    buttonRadius = 16.dp,
+    avatarRatio = 0.5f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.SemiBold,
+    heroPattern = HeroPattern.BUBBLES
 )
 
 val OceanPalette = AppPalette(
@@ -44,7 +75,16 @@ val OceanPalette = AppPalette(
     brandDeep = Color(0xFF1746B4),
     brandSoft = Color(0xFFE8F0FF),
     gradientStart = Color(0xFF1F5AE0),
-    gradientEnd = Color(0xFF62A4FA)
+    gradientEnd = Color(0xFF62A4FA),
+    background = Color(0xFFF1F4FA),
+    cardRadius = 18.dp,
+    heroRadius = 22.dp,
+    buttonRadius = 14.dp,
+    avatarRatio = 0.34f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.SemiBold,
+    titleSpacing = -0.1f,
+    heroPattern = HeroPattern.WAVES
 )
 
 val VioletPalette = AppPalette(
@@ -53,7 +93,16 @@ val VioletPalette = AppPalette(
     brandDeep = Color(0xFF593BD6),
     brandSoft = Color(0xFFF0ECFF),
     gradientStart = Color(0xFF6C49FF),
-    gradientEnd = Color(0xFFB590FF)
+    gradientEnd = Color(0xFFB590FF),
+    background = Color(0xFFF5F3FB),
+    cardRadius = 26.dp,
+    heroRadius = 34.dp,
+    buttonRadius = 22.dp,
+    avatarRatio = 0.5f,
+    cardElevation = 2.dp,
+    titleWeight = FontWeight.SemiBold,
+    titleSpacing = 0.2f,
+    heroPattern = HeroPattern.GLOW
 )
 
 val RosePalette = AppPalette(
@@ -62,7 +111,16 @@ val RosePalette = AppPalette(
     brandDeep = Color(0xFFB92E69),
     brandSoft = Color(0xFFFDECF4),
     gradientStart = Color(0xFFE0437D),
-    gradientEnd = Color(0xFFFFA1C5)
+    gradientEnd = Color(0xFFFFA1C5),
+    background = Color(0xFFFDF4F7),
+    cardRadius = 26.dp,
+    heroRadius = 34.dp,
+    buttonRadius = 26.dp,
+    avatarRatio = 0.5f,
+    cardElevation = 2.dp,
+    titleWeight = FontWeight.Medium,
+    titleSpacing = 0.3f,
+    heroPattern = HeroPattern.PETALS
 )
 
 val SunsetPalette = AppPalette(
@@ -71,7 +129,16 @@ val SunsetPalette = AppPalette(
     brandDeep = Color(0xFFBF5412),
     brandSoft = Color(0xFFFFF1E5),
     gradientStart = Color(0xFFED6A1E),
-    gradientEnd = Color(0xFFF9B93C)
+    gradientEnd = Color(0xFFF9B93C),
+    background = Color(0xFFFBF4EE),
+    cardRadius = 20.dp,
+    heroRadius = 26.dp,
+    buttonRadius = 16.dp,
+    avatarRatio = 0.42f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.Bold,
+    titleSpacing = -0.2f,
+    heroPattern = HeroPattern.STRIPES
 )
 
 val GraphitePalette = AppPalette(
@@ -80,7 +147,16 @@ val GraphitePalette = AppPalette(
     brandDeep = Color(0xFF1F2B3C),
     brandSoft = Color(0xFFEEF2F7),
     gradientStart = Color(0xFF263344),
-    gradientEnd = Color(0xFF687C95)
+    gradientEnd = Color(0xFF687C95),
+    background = Color(0xFFF0F1F3),
+    cardRadius = 12.dp,
+    heroRadius = 16.dp,
+    buttonRadius = 8.dp,
+    avatarRatio = 0.24f,
+    cardElevation = 0.dp,
+    titleWeight = FontWeight.Bold,
+    titleSpacing = -0.5f,
+    heroPattern = HeroPattern.GRID
 )
 
 val AllPalettes = listOf(
@@ -101,33 +177,36 @@ object AppTheme {
         @Composable get() = LocalPalette.current
 }
 
-val AppTypography = Typography(
+fun appTypography(palette: AppPalette): Typography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
-        letterSpacing = (-0.8).sp
+        letterSpacing = (-0.8f + palette.titleSpacing).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.3f + palette.titleSpacing).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp
+        fontWeight = palette.titleWeight,
+        fontSize = 19.sp,
+        letterSpacing = palette.titleSpacing.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp
+        fontWeight = palette.titleWeight,
+        fontSize = 16.sp,
+        letterSpacing = palette.titleSpacing.sp
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp
+        fontWeight = palette.titleWeight,
+        fontSize = 14.sp,
+        letterSpacing = palette.titleSpacing.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.Default,
@@ -182,10 +261,18 @@ fun JizhangTheme(themeKey: ThemeKey, content: @Composable () -> Unit) {
         error = palette.expense,
         onError = Color.White
     )
+    val shapes = Shapes(
+        extraSmall = RoundedCornerShape((palette.buttonRadius.value - 6f).coerceAtLeast(2f).dp),
+        small = RoundedCornerShape(palette.buttonRadius),
+        medium = RoundedCornerShape(palette.cardRadius),
+        large = RoundedCornerShape((palette.cardRadius.value + 2f).dp),
+        extraLarge = RoundedCornerShape(palette.heroRadius)
+    )
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = AppTypography,
+            typography = appTypography(palette),
+            shapes = shapes,
             content = content
         )
     }

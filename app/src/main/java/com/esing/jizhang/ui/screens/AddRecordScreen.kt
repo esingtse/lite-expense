@@ -1044,7 +1044,7 @@ private fun KeypadPanel(
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(palette.buttonRadius),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.brand)
                 ) {
                     Text(
@@ -1057,7 +1057,7 @@ private fun KeypadPanel(
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(palette.buttonRadius))
                             .background(if (voiceActive) palette.brand else palette.brandSoft)
                             .pointerInput(Unit) {
                                 detectTapGestures(

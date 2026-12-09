@@ -304,7 +304,7 @@ fun QuickAmountEditor(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(palette.buttonRadius),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.brand)
                 ) {
                     Text(

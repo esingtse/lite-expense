@@ -83,11 +83,12 @@ fun SoftCard(
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = AppTheme.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = AppTheme.colors.card,
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(palette.cardRadius),
+        color = palette.card,
+        shadowElevation = palette.cardElevation
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
@@ -209,7 +210,7 @@ fun CategoryAvatar(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.38f))
+            .clip(RoundedCornerShape(size * AppTheme.colors.avatarRatio))
             .background(if (selected) AppTheme.colors.brand else background),
         contentAlignment = Alignment.Center
     ) {
@@ -285,7 +286,7 @@ fun EmptyState(
             Spacer(Modifier.height(18.dp))
             Button(
                 onClick = onAction,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AppTheme.colors.buttonRadius),
                 colors = ButtonDefaults.buttonColors(containerColor = AppTheme.colors.brand)
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))

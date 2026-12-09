@@ -1,6 +1,5 @@
 package com.esing.jizhang.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +59,7 @@ import com.esing.jizhang.data.RecordSort
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.DayHeader
 import com.esing.jizhang.ui.components.EmptyState
+import com.esing.jizhang.ui.components.HeroBackdrop
 import com.esing.jizhang.ui.components.MonthPickerDialog
 import com.esing.jizhang.ui.components.NoteEditorDialog
 import com.esing.jizhang.ui.components.RecordRow
@@ -452,7 +452,7 @@ private fun HomeHeader(
     onBackToMonthly: () -> Unit
 ) {
     val palette = AppTheme.colors
-    val shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
+    val shape = RoundedCornerShape(bottomStart = palette.heroRadius, bottomEnd = palette.heroRadius)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -467,18 +467,7 @@ private fun HomeHeader(
                 )
             )
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.07f),
-                radius = 150.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(size.width + 20.dp.toPx(), 20.dp.toPx())
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.05f),
-                radius = 90.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height + 40.dp.toPx())
-            )
-        }
+        HeroBackdrop(palette.heroPattern, Modifier.matchParentSize())
 
         Column(
             modifier = Modifier

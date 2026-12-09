@@ -663,7 +663,7 @@ private fun SelectionBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(palette.cardRadius),
         color = Color.White,
         shadowElevation = 12.dp
     ) {

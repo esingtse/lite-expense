@@ -113,6 +113,7 @@ import com.esing.jizhang.ui.components.CategoryAvatar
 import com.esing.jizhang.ui.components.CategoryEditorDialog
 import com.esing.jizhang.ui.components.ConfirmDialog
 import com.esing.jizhang.ui.components.EmojiPickerDialog
+import com.esing.jizhang.ui.components.HeroBackdrop
 import com.esing.jizhang.ui.components.PhoneBindingDialog
 import com.esing.jizhang.ui.components.SegmentedControl
 import com.esing.jizhang.ui.components.SoftCard
@@ -332,17 +333,18 @@ fun SettingsScreen(
                 modifier = Modifier
                     .padding(horizontal = 18.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(palette.heroRadius))
                     .background(
                         Brush.linearGradient(listOf(palette.gradientStart, palette.gradientEnd))
                     )
             ) {
+                HeroBackdrop(palette.heroPattern, Modifier.matchParentSize())
                 Column(Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
                                 .size(52.dp)
-                                .clip(RoundedCornerShape(17.dp))
+                                .clip(RoundedCornerShape(52.dp * palette.avatarRatio))
                                 .background(Color.White.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -365,7 +367,7 @@ fun SettingsScreen(
                         Spacer(Modifier.weight(1f))
                         Surface(
                             color = Color.White.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(20.dp)
+                            shape = RoundedCornerShape(palette.buttonRadius)
                         ) {
                             Text(
                                 "本地存储",
@@ -416,12 +418,12 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(p.cardRadius.coerceAtMost(18.dp)))
                                     .background(if (selected) p.brandSoft else Color(0xFFF8F9FB))
                                     .border(
                                         width = if (selected) 1.5.dp else 1.dp,
                                         color = if (selected) p.brand else Color.Transparent,
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = RoundedCornerShape(p.cardRadius.coerceAtMost(18.dp))
                                     )
                                     .clickable { onThemeChange(p.key) }
                                     .padding(vertical = 10.dp),
@@ -430,7 +432,7 @@ fun SettingsScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(30.dp)
-                                        .clip(CircleShape)
+                                        .clip(RoundedCornerShape(30.dp * p.avatarRatio))
                                         .background(
                                             Brush.linearGradient(
                                                 listOf(p.gradientStart, p.gradientEnd)
@@ -1414,7 +1416,7 @@ private fun CategoryChip(
 private fun ProfileStat(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(AppTheme.colors.buttonRadius),
         color = Color.White.copy(alpha = 0.14f)
     ) {
         Column(
@@ -1522,7 +1524,7 @@ private fun DataRow(
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(38.dp * palette.avatarRatio))
                 .background(if (danger) palette.expense.copy(alpha = 0.08f) else palette.brandSoft),
             contentAlignment = Alignment.Center
         ) {
@@ -1578,7 +1580,7 @@ private fun BlockHeader(
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(38.dp * palette.avatarRatio))
                 .background(palette.brandSoft),
             contentAlignment = Alignment.Center
         ) {
