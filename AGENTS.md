@@ -220,7 +220,8 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 
 ### 4.13 主题与设置
 
-- 6 套主题：薄荷绿、海盐蓝、暮光紫、樱花粉、落日橙、石墨黑。
+- 6 套主题：薄荷绿、海盐蓝、暮光紫、樱花粉、落日橙、石墨黑。除配色外各有风格：薄荷绿圆润轻盈（圆形头像、气泡纹理）、海盐蓝利落清爽（小圆角、海浪弧线）、暮光紫柔和梦幻（大圆角、光晕）、樱花粉甜软（胶囊按钮、花瓣散点）、落日橙热烈（粗字重、斜纹）、石墨黑硬朗（近直角、扁平无阴影、网格线）。
+- 圆角、头像比例、字重和头图纹理统一从 `AppPalette` 的 `cardRadius`/`heroRadius`/`buttonRadius`/`avatarRatio`/`cardElevation`/`titleWeight`/`titleSpacing`/`heroPattern` 读取，新组件不要写死圆角。
 - 立即生效并持久化；主题属于设备偏好，不同步。
 - 设置页还包含：外观主题、分类管理、定时记账、自动记账、语音识别、手机号与同步、数据管理、关于。
 
@@ -253,8 +254,8 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 ### 5.3 间距与形状
 
 - 页面左右边距 18dp；卡片之间 13dp；卡片内部默认 18dp，列表型卡片可用 `vertical=16dp`。
-- 卡片圆角 22dp、白底、阴影 1dp。
-- 按钮/输入框圆角 14-18dp；分类头像圆角为尺寸的 38%。
+- 卡片圆角取 `palette.cardRadius`（默认 22dp，石墨黑 12dp、暮光紫与樱花粉 26dp），白底、阴影取 `palette.cardElevation`。
+- 按钮/输入框圆角 14-18dp；分类头像圆角为尺寸的 `palette.avatarRatio`（各主题 24%-50%）。
 - 底部导航固定，内容区底部预留 118dp，避免被悬浮 `+` 和导航遮挡。
 - 图标使用 Material Icons，尺寸 18-24dp；分类 Emoji 用系统字体。
 
@@ -317,7 +318,7 @@ powershell -ExecutionPolicy Bypass -File C:\Users\Esing\dev\adb-connect-phone.ps
 
 - 改数据模型：是否处理旧 JSON、快照恢复、`clearAll`？
 - 改同步：是否保持“家庭账本合并、其余按设备备份”的边界？
-- 改 UI：是否使用主题色、18dp 边距、22dp 卡片圆角、统一标题位置？
+- 改 UI：是否使用主题色、18dp 边距、`cardRadius` 卡片圆角、统一标题位置？
 - 改金额/日期：是否有单元测试？显示是否两位小数？
 - 发版：`versionCode`/`versionName`、README、下载页、`sync-server/update/version.json` 是否同步？
 - 测试后：是否清理手机上的截图/XML/临时文件？
