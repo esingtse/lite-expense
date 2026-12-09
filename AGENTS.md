@@ -63,6 +63,7 @@ sync-server/             Python 同步服务
 - 本地构建 debug：`gradlew.bat :app:assembleDebug`。
 - 交付用户使用 release：`gradlew.bat :app:assembleRelease`，产物 `app/build/outputs/apk/release/app-release.apk`。
 - release 必须沿用 `keystore/jizhang-release.jks` 签名；更换签名会导致无法覆盖升级。
+- 发布应用内更新：构建 release 后运行 `powershell -ExecutionPolicy Bypass -File scripts\publish-update.ps1 -VersionCode <code> -VersionName <name> -Notes "<说明>"`，生成 `sync-server/update/version.json` 并把 APK 复制到 `dist/` 与 `sync-server/update/`；再同步到服务器。
 - 构建后至少跑一次 `gradlew.bat :app:testDebugUnitTest`。
 - 新增依赖前先确认现有依赖能否满足，避免引入图表/网络等大库。
 - APK 分发给家人时说明：同步 Token 内置在 APK 中，只建议家庭内部使用。
@@ -104,7 +105,7 @@ sync-server/             Python 同步服务
 
 - `local.properties`：SDK 路径、讯飞密钥、同步服务器地址/Token、release 签名密码
 - `keystore/`：release 签名文件，另备份在 `backups/` 和 NAS `~/jizhang-backups/keystore/`
-- `backups/`、`dist/`、`*.apk`
+- `backups/`、`dist/`、`*.apk`、`sync-server/update/`
 
 release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢失后无法覆盖升级，务必保留备份。
 
@@ -223,6 +224,15 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 - 立即生效并持久化；主题属于设备偏好，不同步。
 - 设置页还包含：外观主题、分类管理、定时记账、自动记账、语音识别、手机号与同步、数据管理、关于。
 
+### 4.14 应用内更新
+
+- 入口「我的 → 关于轻记账 → 检查更新」。
+- 更新站点默认复用同步服务器，也可在 `local.properties` 用 `update.server` 单独指定。
+- App 请求 `GET /api/version`（静态站点为 `version.json`），按 `versionCode` 判断是否有新版本；清单字段：`versionCode`、`versionName`、`apk`、`size`、`sha256`、`notes`。
+- 下载到 `cacheDir/update/`，校验大小与 SHA-256 后通过 FileProvider 调起系统安装器；Android 8+ 首次安装需授权 `REQUEST_INSTALL_PACKAGES`，未授权时引导到「安装未知应用」设置页，返回后自动继续安装。
+- 安装包由 `sync-server` 的 `GET /api/apk` 下发；服务端从 `UPDATE_DIR`（Docker 挂载 `/update`）读取 `version.json` 与 APK。
+- 发版时先递增 `versionCode`/`versionName`，再运行 `scripts/publish-update.ps1` 生成清单。
+
 ## 5. UI 设计规范
 
 ### 5.1 颜色与主题
@@ -309,5 +319,5 @@ powershell -ExecutionPolicy Bypass -File C:\Users\Esing\dev\adb-connect-phone.ps
 - 改同步：是否保持“家庭账本合并、其余按设备备份”的边界？
 - 改 UI：是否使用主题色、18dp 边距、22dp 卡片圆角、统一标题位置？
 - 改金额/日期：是否有单元测试？显示是否两位小数？
-- 发版：`versionCode`/`versionName`、README、下载页是否同步？
+- 发版：`versionCode`/`versionName`、README、下载页、`sync-server/update/version.json` 是否同步？
 - 测试后：是否清理手机上的截图/XML/临时文件？

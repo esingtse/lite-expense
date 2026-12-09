@@ -2,7 +2,7 @@
 
 一个本地优先、原生 Android 的记账 App，使用 Kotlin + Jetpack Compose 开发。账本默认只保存在手机，开启同步后可每天备份到自己的服务器。
 
-当前版本：**1.6.5**（`versionCode 43`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
+当前版本：**1.6.6**（`versionCode 44`）。每次发版请同时修改 `app/build.gradle.kts` 中的 `versionCode` 和 `versionName`，设置页会从安装包自动读取版本号。
 
 ## 功能
 
@@ -31,6 +31,7 @@
 - **多平台自动记账**：「我的 → 自动记账」，授予通知使用权后，监听支付宝、微信、美团、淘宝、抖音、快手、招商银行（含掌上生活）的支付通知并自动记一笔，按商户关键词猜分类；可选开启银行短信识别，只解析金额、方向和卡尾号，不保存短信全文。未允许后台运行时会显示提示并引导到系统设置，避免 ColorOS 等系统冻结进程导致漏记。App 更新、开机或系统解绑监听后会主动重绑，并每小时巡检一次监听连接，重绑成功后自动补扫通知栏；设置页会提示「通知监听未连接」并引导重新授权。App 在前台时立即入账，否则下次打开时合并；每次回到 App 还会扫描一遍通知栏里仍存在的支付通知，补记服务被系统解绑期间漏掉的交易；同一笔交易会跨渠道去重，扫描过的通知会记住，不会重复入账。每次自动记账成功会发一条高优先级通知并保留在通知栏，点击可打开 App。所有自动记录都可以在明细里修改或删除。
 - **手机号绑定**：首次打开要求填写 11 位手机号码，作为设备标识；未填写前会弹窗阻止使用。卸载重装或清除 App 数据后，输入同一号码会自动从服务器取回最近备份；也可在「我的 → 手机号码」更换号码或手动恢复。
 - **每日自动同步**：「我的 → 每日自动同步」，每天 22:00 把完整账本快照上传到自己的服务器，也可手动「立即同步」。服务端按手机号、年份归档，每个目录只保留最近 7 份。同步时会额外合并家庭账本：同一局域网内不同设备新增、修改、删除的家庭账目都会同步到一起；个人账单、定时记账规则和自定义分类仍按设备各自备份，主题、语音引擎等设备偏好也不同步。
+- **应用内更新**：「我的 → 关于轻记账 → 检查更新」会向同步服务器请求版本清单，发现新版本后直接下载 APK 并调起系统安装器；首次安装需要允许「轻记账」安装未知来源应用。安装包会校验大小和 SHA-256，下载失败或校验不通过时不会启动安装。
 
 ## 技术栈
 
@@ -86,6 +87,14 @@ sync.token=你的同步令牌
 
 构建时会写入 `BuildConfig`，所以 APK 里会包含该 Token；只建议在自己的设备和家人之间分发安装包。
 
+应用内更新默认从同一个同步服务器读取版本清单（`GET /api/version`）和安装包（`GET /api/apk`）。如果你把安装包放在别的静态站点，可以在 `local.properties` 单独指定：
+
+```properties
+update.server=http://你的更新站点
+```
+
+静态站点需要提供 `version.json`（字段：`versionCode`、`versionName`、`apk`、`size`、`sha256`、`notes`）。未配置 `update.server` 时复用 `sync.server`。
+
 ### 发布签名
 
 release 构建从 `local.properties` 读取签名配置：
@@ -105,6 +114,14 @@ gradlew.bat :app:assembleRelease
 
 产物在 `app/build/outputs/apk/release/app-release.apk`。debug 包使用 Android 调试证书，部分系统会提示「开发者未认证」；正式签名包不会再被当作调试应用。
 
+发布应用内更新时，再运行：
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\publish-update.ps1 -VersionCode 44 -VersionName 1.6.6 -Notes "更新说明"
+```
+
+脚本会把 APK 复制到 `dist/` 和 `sync-server/update/`，并生成带大小、SHA-256 的 `version.json`；把 `sync-server/update/` 同步到服务器后，App 即可检查到新版本。同时记得更新 `dist/index.html` 里的版本号和下载链接。
+
 构建产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 > 仓库内 `gradle.properties` 增加了国内 Maven 镜像与代理覆盖配置，方便在无法直连 Maven Central 的网络下构建；如你的网络可直连，可自行移除。
@@ -121,6 +138,8 @@ docker compose up -d --build
 ```
 
 默认监听 `8787`，设备数据保存在 `sync-server/data/<设备ID>/<年份>/`。先把 `sync-server/.env.example` 复制为 `.env` 并设置 `SYNC_TOKEN`，App「同步服务器设置」里填服务器地址和同一个 Token。详细接口与运维说明见 `sync-server/README.md`。
+
+更新文件放在 `sync-server/update/`（Docker 挂载为 `/update`），包含 `version.json` 和安装包；`GET /api/version` 返回清单，`GET /api/apk` 下发安装包。
 
 ## CSV 格式
 
