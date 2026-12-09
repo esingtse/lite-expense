@@ -20,6 +20,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +32,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,10 +46,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -72,17 +80,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -116,6 +127,7 @@ import com.esing.jizhang.util.weekdayTitle
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AddRecordScreen(
     categories: List<Category>,
@@ -152,6 +164,18 @@ fun AddRecordScreen(
     var voiceStartedAt by remember { mutableStateOf(0L) }
     var error by remember { mutableStateOf<String?>(null) }
     var justEvaluated by remember { mutableStateOf(false) }
+    var noteFocused by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val noteSectionIntoView = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(noteFocused, imeVisible) {
+        if (noteFocused && imeVisible) {
+            // 等输入法顶起布局后再滚动，保证备注框和快捷标签完整露出
+            delay(200)
+            noteSectionIntoView.bringIntoView()
+        }
+    }
     val scrollState = rememberScrollState()
     val expressionScroll = rememberScrollState()
     val voiceClientRef = remember { mutableStateOf<VoiceRecognizer?>(null) }
@@ -430,6 +454,9 @@ fun AddRecordScreen(
     }
 
     fun save() {
+        // 退出备注编辑态，校验失败时数字键盘能立即恢复
+        focusManager.clearFocus()
+        keyboard?.hide()
         val trimmed = Calculator.trimTrailingOperators(expression)
         val value = Calculator.evaluate(trimmed)
         if (value == null || value <= 0) {
@@ -466,6 +493,7 @@ fun AddRecordScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .imePadding()
         ) {
             Row(
                 modifier = Modifier
@@ -593,81 +621,94 @@ fun AddRecordScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Color.White)
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Filled.EditNote,
-                        contentDescription = null,
-                        tint = palette.muted,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(Modifier.width(9.dp))
-                    BasicTextField(
-                        value = note,
-                        onValueChange = { if (it.length <= 60) note = it },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = palette.ink,
-                            fontSize = 14.sp
-                        ),
-                        cursorBrush = Brush.verticalGradient(listOf(palette.brand, palette.brand)),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            Box {
-                                if (note.isEmpty()) {
-                                    Text(
-                                        "添加备注，例如：和朋友吃火锅",
-                                        color = palette.muted,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                                inner()
-                            }
-                        }
-                    )
-                    if (note.isNotEmpty()) {
-                        Text(
-                            "${note.length}/60",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted
-                        )
-                        IconButton(
-                            onClick = { note = "" },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = "清空备注",
-                                tint = palette.muted,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (frequentNotes.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
+                Column(Modifier.bringIntoViewRequester(noteSectionIntoView)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        frequentNotes.forEach { tag ->
-                            NoteTagChip(
-                                tag = tag,
-                                onClick = { note = tag },
-                                onDelete = { pendingDeleteTag = tag }
+                        Icon(
+                            Icons.Filled.EditNote,
+                            contentDescription = null,
+                            tint = palette.muted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        BasicTextField(
+                            value = note,
+                            onValueChange = { if (it.length <= 60) note = it },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    save()
+                                }
+                            ),
+                            textStyle = TextStyle(
+                                color = palette.ink,
+                                fontSize = 14.sp
+                            ),
+                            cursorBrush = Brush.verticalGradient(listOf(palette.brand, palette.brand)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { noteFocused = it.isFocused },
+                            decorationBox = { inner ->
+                                Box {
+                                    if (note.isEmpty()) {
+                                        Text(
+                                            "添加备注，例如：和朋友吃火锅",
+                                            color = palette.muted,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                        if (note.isNotEmpty()) {
+                            Text(
+                                "${note.length}/60",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted
                             )
+                            IconButton(
+                                onClick = { note = "" },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "清空备注",
+                                    tint = palette.muted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
+
+                    if (frequentNotes.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            frequentNotes.forEach { tag ->
+                                NoteTagChip(
+                                    tag = tag,
+                                    onClick = { note = tag },
+                                    onDelete = { pendingDeleteTag = tag }
+                                )
+                            }
+                        }
+                    }
+                    // 备注编辑态下与保存按钮拉开距离，避免误触
+                    Spacer(Modifier.height(if (noteFocused && imeVisible) 20.dp else 0.dp))
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -736,7 +777,7 @@ fun AddRecordScreen(
 
             KeypadPanel(
                 expression = expression,
-                showKeys = !showCalendar,
+                showKeys = !showCalendar && !(noteFocused && imeVisible),
                 onDigit = ::appendDigit,
                 onDot = ::appendDot,
                 onOperator = ::appendOperator,
