@@ -593,6 +593,7 @@ class AutoBookkeepService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        applicationContext?.let { AutoBookkeepKeepAliveService.dismissRepairNotice(it) }
         // 刚连上时补扫一次通知栏，覆盖服务被解绑期间到达的通知
         Handler(Looper.getMainLooper()).postDelayed(
             { scanActiveNotifications() },
