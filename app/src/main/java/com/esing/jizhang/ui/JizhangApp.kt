@@ -225,6 +225,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                                 onAdd = { editor = EditorState(date = LocalDate.now()) },
                                 onEdit = { editor = EditorState(record = it) },
                                 onDeleteRecord = { viewModel.deleteRecord(it.id) },
+                                onUpdateRecord = viewModel::updateRecord,
                                 onToggleSelect = ::toggleSelect,
                                 selectedIds = selectedIds,
                                 onAmountClick = { quickEdit = it },

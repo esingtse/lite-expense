@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,11 +55,13 @@ import androidx.compose.ui.unit.sp
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.LedgerRecord
 import com.esing.jizhang.data.LedgerState
+import com.esing.jizhang.data.NoteTagPrefs
 import com.esing.jizhang.data.RecordSort
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.DayHeader
 import com.esing.jizhang.ui.components.EmptyState
 import com.esing.jizhang.ui.components.MonthPickerDialog
+import com.esing.jizhang.ui.components.NoteEditorDialog
 import com.esing.jizhang.ui.components.RecordRow
 import com.esing.jizhang.ui.components.SoftCard
 import com.esing.jizhang.ui.components.SwipeToDeleteRow
@@ -79,6 +82,7 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onEdit: (LedgerRecord) -> Unit,
     onDeleteRecord: (LedgerRecord) -> Unit,
+    onUpdateRecord: (LedgerRecord) -> Unit = {},
     onToggleSelect: (String) -> Unit,
     selectedIds: Set<String> = emptySet(),
     onAmountClick: (LedgerRecord) -> Unit,
@@ -115,6 +119,7 @@ fun HomeScreen(
     }
     var showMonthPicker by remember { mutableStateOf(false) }
     var openRecordKey by remember { mutableStateOf<Any?>(null) }
+    var noteEditing by remember { mutableStateOf<LedgerRecord?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -229,6 +234,10 @@ fun HomeScreen(
                                             openRecordKey = null
                                             onToggleSelect(record.id)
                                         },
+                                        onNoteClick = {
+                                            openRecordKey = null
+                                            if (selectedIds.isEmpty()) noteEditing = record
+                                        },
                                         onDelete = {
                                             openRecordKey = null
                                             onDeleteRecord(record)
@@ -278,6 +287,10 @@ fun HomeScreen(
                                             openRecordKey = null
                                             onToggleSelect(record.id)
                                         },
+                                        onNoteClick = {
+                                            openRecordKey = null
+                                            if (selectedIds.isEmpty()) noteEditing = record
+                                        },
                                         onDelete = {
                                             openRecordKey = null
                                             onDeleteRecord(record)
@@ -312,6 +325,37 @@ fun HomeScreen(
             selected = month,
             onDismiss = { showMonthPicker = false },
             onSelect = { onMonthChange(it) }
+        )
+    }
+
+    noteEditing?.let { record ->
+        val context = LocalContext.current
+        val suggestions = remember(record.categoryId, state.records) {
+            val hidden = NoteTagPrefs.hidden(context, record.categoryId)
+            state.records.asSequence()
+                .filter { it.categoryId == record.categoryId && it.note.isNotBlank() }
+                .map { it.note.trim() }
+                .filter { it !in hidden }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, Int>> { it.value }
+                        .thenByDescending { it.key }
+                )
+                .take(10)
+                .map { it.key }
+                .toList()
+        }
+        NoteEditorDialog(
+            initialNote = record.note,
+            placeholder = categories[record.categoryId]?.name ?: "备注",
+            suggestions = suggestions,
+            onSave = { newNote ->
+                val trimmed = newNote.trim()
+                if (trimmed != record.note) onUpdateRecord(record.copy(note = trimmed))
+            },
+            onDismiss = { noteEditing = null }
         )
     }
 }
@@ -357,6 +401,7 @@ private fun HomeRecordRow(
     onClick: () -> Unit,
     onAmountClick: () -> Unit,
     onLongClick: () -> Unit,
+    onNoteClick: (() -> Unit)? = null,
     onDelete: () -> Unit,
     selectionMode: Boolean = false,
     selected: Boolean = false,
@@ -386,6 +431,7 @@ private fun HomeRecordRow(
             onClick = onClick,
             onAmountClick = onAmountClick,
             onLongClick = onLongClick,
+            onNoteClick = onNoteClick,
             showDate = showDate,
             selected = selected
         )
