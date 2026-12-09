@@ -24,7 +24,13 @@ enum class HeroPattern {
     GLOW,
     PETALS,
     STRIPES,
-    GRID
+    GRID,
+    MIST,
+    AURORA,
+    PEAKS,
+    STARS,
+    NEON,
+    CLOUDS
 }
 
 data class AppPalette(
@@ -159,13 +165,127 @@ val GraphitePalette = AppPalette(
     heroPattern = HeroPattern.GRID
 )
 
+val ForestPalette = AppPalette(
+    key = ThemeKey.FOREST,
+    brand = Color(0xFF2E7D58),
+    brandDeep = Color(0xFF1B5A3E),
+    brandSoft = Color(0xFFE6F4EC),
+    gradientStart = Color(0xFF1E6349),
+    gradientEnd = Color(0xFF74B98C),
+    background = Color(0xFFF1F6F1),
+    cardRadius = 22.dp,
+    heroRadius = 28.dp,
+    buttonRadius = 16.dp,
+    avatarRatio = 0.45f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.Medium,
+    titleSpacing = 0.1f,
+    heroPattern = HeroPattern.MIST
+)
+
+val AuroraPalette = AppPalette(
+    key = ThemeKey.AURORA,
+    brand = Color(0xFF128C9E),
+    brandDeep = Color(0xFF0B6273),
+    brandSoft = Color(0xFFE2F4F5),
+    gradientStart = Color(0xFF0C6E82),
+    gradientEnd = Color(0xFF9B8CF2),
+    background = Color(0xFFF0F7F8),
+    cardRadius = 24.dp,
+    heroRadius = 32.dp,
+    buttonRadius = 18.dp,
+    avatarRatio = 0.5f,
+    cardElevation = 2.dp,
+    titleWeight = FontWeight.SemiBold,
+    titleSpacing = 0.1f,
+    heroPattern = HeroPattern.AURORA
+)
+
+val SnowPalette = AppPalette(
+    key = ThemeKey.SNOW,
+    brand = Color(0xFF4A6FA5),
+    brandDeep = Color(0xFF2F4E7A),
+    brandSoft = Color(0xFFE9F0FA),
+    gradientStart = Color(0xFF3B5B8C),
+    gradientEnd = Color(0xFFA9C6E8),
+    background = Color(0xFFF2F5FA),
+    cardRadius = 16.dp,
+    heroRadius = 20.dp,
+    buttonRadius = 12.dp,
+    avatarRatio = 0.32f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.SemiBold,
+    titleSpacing = -0.2f,
+    heroPattern = HeroPattern.PEAKS
+)
+
+val StarryPalette = AppPalette(
+    key = ThemeKey.STARRY,
+    brand = Color(0xFF5668D6),
+    brandDeep = Color(0xFF3A47A8),
+    brandSoft = Color(0xFFECEEFB),
+    gradientStart = Color(0xFF232F7A),
+    gradientEnd = Color(0xFF7C89F0),
+    background = Color(0xFFF3F4FE),
+    cardRadius = 26.dp,
+    heroRadius = 34.dp,
+    buttonRadius = 22.dp,
+    avatarRatio = 0.5f,
+    cardElevation = 2.dp,
+    titleWeight = FontWeight.Medium,
+    titleSpacing = 0.2f,
+    heroPattern = HeroPattern.STARS
+)
+
+val NeonPalette = AppPalette(
+    key = ThemeKey.NEON,
+    brand = Color(0xFFC026D3),
+    brandDeep = Color(0xFF8E1BA3),
+    brandSoft = Color(0xFFF9E9FC),
+    gradientStart = Color(0xFF7C3AED),
+    gradientEnd = Color(0xFF22D3EE),
+    background = Color(0xFFF7F2FB),
+    cardRadius = 20.dp,
+    heroRadius = 26.dp,
+    buttonRadius = 14.dp,
+    avatarRatio = 0.4f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.Bold,
+    titleSpacing = -0.1f,
+    heroPattern = HeroPattern.NEON
+)
+
+val SkyPalette = AppPalette(
+    key = ThemeKey.SKY,
+    brand = Color(0xFF2E8BE6),
+    brandDeep = Color(0xFF1B66B4),
+    brandSoft = Color(0xFFE6F3FD),
+    gradientStart = Color(0xFF3AA0F0),
+    gradientEnd = Color(0xFFBFE3FF),
+    background = Color(0xFFF2F8FD),
+    cardRadius = 24.dp,
+    heroRadius = 32.dp,
+    buttonRadius = 20.dp,
+    avatarRatio = 0.5f,
+    cardElevation = 1.dp,
+    titleWeight = FontWeight.SemiBold,
+    titleSpacing = 0.1f,
+    heroPattern = HeroPattern.CLOUDS
+)
+
 val AllPalettes = listOf(
     MintPalette,
     OceanPalette,
     VioletPalette,
     RosePalette,
     SunsetPalette,
-    GraphitePalette
+    GraphitePalette,
+    ForestPalette,
+    AuroraPalette,
+    SnowPalette,
+    StarryPalette,
+    NeonPalette,
+    SkyPalette
 )
 
 fun paletteOf(key: ThemeKey): AppPalette = AllPalettes.firstOrNull { it.key == key } ?: MintPalette

@@ -29,7 +29,13 @@ enum class ThemeKey(val label: String) {
     VIOLET("暮光紫"),
     ROSE("樱花粉"),
     SUNSET("落日橙"),
-    GRAPHITE("石墨黑")
+    GRAPHITE("石墨黑"),
+    FOREST("山野绿"),
+    AURORA("极光青"),
+    SNOW("雪岭蓝"),
+    STARRY("星野蓝"),
+    NEON("霓虹紫"),
+    SKY("晴空蓝")
 }
 
 enum class ChartScope { MONTH, YEAR }
