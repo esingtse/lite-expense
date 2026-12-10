@@ -24,6 +24,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -527,6 +528,26 @@ fun AddRecordScreen(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(scrollState)
+                    // 在居中区域左右滑动切换收支；横向滚动子项消费后不触发
+                    .pointerInput(type) {
+                        val threshold = 60.dp.toPx()
+                        var dragged = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onDragEnd = {
+                                if (dragged <= -threshold) {
+                                    if (type != TxType.INCOME) changeType(TxType.INCOME)
+                                } else if (dragged >= threshold) {
+                                    if (type != TxType.EXPENSE) changeType(TxType.EXPENSE)
+                                }
+                                dragged = 0f
+                            },
+                            onDragCancel = { dragged = 0f }
+                        ) { change, dragAmount ->
+                            dragged += dragAmount
+                            change.consume()
+                        }
+                    }
                     .padding(horizontal = 18.dp)
             ) {
                 SegmentedControl(
