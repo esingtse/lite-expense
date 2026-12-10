@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -649,11 +650,16 @@ private fun BottomBar(
                 } else {
                     val (tabRoute, label, icon) = tab
                     val selected = route == tabRoute
+                    // 整格点击会画出矩形水波纹，这里只保留选中态的胶囊底
+                    val tabInteraction = remember { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable { onTab(tabRoute) },
+                            .clickable(
+                                interactionSource = tabInteraction,
+                                indication = null
+                            ) { onTab(tabRoute) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
