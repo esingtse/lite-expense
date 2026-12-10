@@ -71,6 +71,7 @@ Content-Type: application/json
   "deviceId": "...",
   "deviceName": "OnePlus ...",
   "exportedAt": "2026-12-07T22:00:00+08:00",
+  "ledgerUpdatedAt": 1765000000000,
   "ledger": { "version": 2, "records": [], "familyRecords": [], ... }
 }
 ```
@@ -102,7 +103,7 @@ Content-Type: application/json
 
 ### `GET /api/backup/latest`
 
-按请求头 `X-Device-Id`（手机号）返回该号码最新的完整快照，用于卸载重装后恢复：
+按请求头 `X-Device-Id`（手机号）返回该号码最新的完整快照，客户端用它比较本机与服务器谁的记账记录更新：
 
 ```http
 Authorization: Bearer <SYNC_TOKEN>
@@ -112,8 +113,10 @@ X-Device-Id: 13800138000
 返回：
 
 ```json
-{"ok": true, "file": "13800138000/2026/ledger-....json", "receivedAt": "...", "deviceName": "...", "ledger": { ... }}
+{"ok": true, "file": "13800138000/2026/ledger-....json", "receivedAt": "...", "deviceName": "...", "ledgerUpdatedAt": 1765000000000, "ledger": { ... }}
 ```
+
+`ledgerUpdatedAt` 是上传方账本的最后修改时间；旧备份没有这个字段时返回 0，客户端会回退到账本条目里的最新时间。
 
 没有备份时返回 `404`。
 
