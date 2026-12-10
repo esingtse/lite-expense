@@ -558,7 +558,7 @@ fun AddRecordScreen(
                     selectedColor = { if (it == TxType.EXPENSE) palette.expense else palette.income }
                 )
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -629,7 +629,7 @@ fun AddRecordScreen(
                 Spacer(Modifier.height(18.dp))
 
                 Text("分类", style = MaterialTheme.typography.labelMedium, color = palette.muted)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 CategoryPager(
                     categories = visibleCategories,
                     selectedId = categoryId,
@@ -640,13 +640,13 @@ fun AddRecordScreen(
                     onAdd = { showCategoryDialog = true }
                 )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
                 Column(Modifier.bringIntoViewRequester(noteSectionIntoView)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(46.dp)
                             .clip(RoundedCornerShape(15.dp))
                             .background(Color.White)
                             .padding(horizontal = 14.dp),
@@ -732,12 +732,12 @@ fun AddRecordScreen(
                     Spacer(Modifier.height(if (noteFocused && imeVisible) 20.dp else 0.dp))
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(46.dp)
                         .clip(RoundedCornerShape(15.dp))
                         .background(Color.White)
                         .clickable { showCalendar = !showCalendar }
@@ -793,7 +793,7 @@ fun AddRecordScreen(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(8.dp))
             }
 
             KeypadPanel(
@@ -908,7 +908,7 @@ private fun CategoryPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(158.dp),
+                .height(136.dp),
             pageSpacing = 12.dp
         ) { pageIndex ->
             val items = pages[pageIndex]
@@ -995,7 +995,7 @@ private fun CategoryPageTile(
     ) {
         CategoryAvatar(
             emoji = category.emoji,
-            size = 36.dp,
+            size = 32.dp,
             selected = selected
         )
         Spacer(Modifier.height(3.dp))
