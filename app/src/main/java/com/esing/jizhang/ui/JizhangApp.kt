@@ -4,6 +4,16 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -209,7 +219,24 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                 Box(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    when (val current = mainRoute) {
+                    AnimatedContent(
+                        targetState = mainRoute,
+                        transitionSpec = {
+                            val tabs = listOf(Route.Home, Route.Charts, Route.Monthly, Route.Settings)
+                            val from = tabs.indexOf(initialState)
+                            val to = tabs.indexOf(targetState)
+                            if (from >= 0 && to >= 0) {
+                                // 底部页签之间按方向横移，其余页面用淡入淡出
+                                val dir = if (to > from) 1 else -1
+                                (slideInHorizontally(tween(240)) { w -> dir * w / 5 } + fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(240)) { w -> -dir * w / 5 } + fadeOut(tween(160)))
+                            } else {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                            }
+                        },
+                        label = "route"
+                    ) { current ->
+                    when (current) {
                         Route.Home -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -304,6 +331,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                         )
                         else -> Unit
                     }
+                    }
                 }
 
                 if (showBottomBar && selectedIds.isEmpty()) {
@@ -379,20 +407,29 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                     )
                 }
 
-                editor?.let { current ->
-                    AddRecordScreen(
-                        categories = state.categories,
-                        records = state.records,
-                        initial = current.record,
-                        initialDate = current.date,
-                        onClose = { editor = null },
-                        onSave = { type, amount, categoryId, note, date ->
-                            viewModel.addRecord(type, amount, categoryId, note, date)
-                        },
-                        onUpdate = viewModel::updateRecord,
-                        onDelete = { viewModel.deleteRecord(it.id) },
-                        onAddCategory = viewModel::addCategory
-                    )
+                // 记一笔从底部弹出；关闭时保留上一份状态用于退场动画
+                val lastEditor = remember { mutableStateOf<EditorState?>(null) }
+                if (editor != null) lastEditor.value = editor
+                AnimatedVisibility(
+                    visible = editor != null,
+                    enter = slideInVertically(tween(260)) { it } + fadeIn(tween(160)),
+                    exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(140))
+                ) {
+                    lastEditor.value?.let { current ->
+                        AddRecordScreen(
+                            categories = state.categories,
+                            records = state.records,
+                            initial = current.record,
+                            initialDate = current.date,
+                            onClose = { editor = null },
+                            onSave = { type, amount, categoryId, note, date ->
+                                viewModel.addRecord(type, amount, categoryId, note, date)
+                            },
+                            onUpdate = viewModel::updateRecord,
+                            onDelete = { viewModel.deleteRecord(it.id) },
+                            onAddCategory = viewModel::addCategory
+                        )
+                    }
                 }
 
                 quickEdit?.let { record ->

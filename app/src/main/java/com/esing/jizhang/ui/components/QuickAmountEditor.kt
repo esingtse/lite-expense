@@ -1,6 +1,9 @@
 package com.esing.jizhang.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,15 +31,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.esing.jizhang.data.Category
@@ -47,6 +56,8 @@ import com.esing.jizhang.util.editableAmount
 import com.esing.jizhang.util.formatAmount
 import com.esing.jizhang.util.roundMoney
 import com.esing.jizhang.util.timeOf
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * 点击账单金额后的快速改金额面板。
@@ -69,7 +80,26 @@ fun QuickAmountEditor(
     val accent = if (record.type == TxType.INCOME) palette.income else palette.expense
     val cardInteraction = remember { MutableInteractionSource() }
 
-    BackHandler(onBack = onDismiss)
+    // 面板高度不超过一屏，用屏高作离场距离，保证完全滑出可视区
+    val offscreen = with(LocalDensity.current) { 900.dp.toPx() }
+    val offsetY = remember { Animatable(offscreen) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        offsetY.animateTo(0f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+    }
+
+    fun closeAnimated(after: () -> Unit) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            offsetY.animateTo(offscreen, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            after()
+        }
+    }
+
+    BackHandler(onBack = { closeAnimated(onDismiss) })
 
     fun appendDigit(digit: String) {
         if (justEvaluated) {
@@ -128,24 +158,26 @@ fun QuickAmountEditor(
             error = "请输入大于 0 的金额"
             return
         }
-        onSave(roundMoney(value))
+        closeAnimated { onSave(roundMoney(value)) }
     }
 
     Box(Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.48f))
+                .graphicsLayer { alpha = 0.48f * ((offscreen - offsetY.value) / offscreen).coerceIn(0f, 1f) }
+                .background(Color.Black)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss
+                    onClick = { closeAnimated(onDismiss) }
                 )
         )
 
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .offset { IntOffset(0, offsetY.value.roundToInt()) }
                 .fillMaxWidth()
                 .clickable(
                     interactionSource = cardInteraction,
@@ -188,7 +220,7 @@ fun QuickAmountEditor(
                             .size(32.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFFF2F4F7))
-                            .clickable(onClick = onDismiss),
+                            .clickable { closeAnimated(onDismiss) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -317,7 +349,7 @@ fun QuickAmountEditor(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
-                        .clickable(onClick = onOpenFullEdit)
+                        .clickable { closeAnimated(onOpenFullEdit) }
                         .padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
