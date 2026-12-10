@@ -1,5 +1,7 @@
 package com.esing.jizhang.ui.theme
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -360,6 +362,7 @@ fun appTypography(palette: AppPalette): Typography = Typography(
     )
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JizhangTheme(themeKey: ThemeKey, content: @Composable () -> Unit) {
     val palette = paletteOf(themeKey)
@@ -388,7 +391,11 @@ fun JizhangTheme(themeKey: ThemeKey, content: @Composable () -> Unit) {
         large = RoundedCornerShape((palette.cardRadius.value + 2f).dp),
         extraLarge = RoundedCornerShape(palette.heroRadius)
     )
-    CompositionLocalProvider(LocalPalette provides palette) {
+    // 全局关闭水波纹：点击反馈只保留颜色/选中态变化，避免行内出现灰色矩形闪动
+    CompositionLocalProvider(
+        LocalPalette provides palette,
+        LocalRippleConfiguration provides null
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = appTypography(palette),
