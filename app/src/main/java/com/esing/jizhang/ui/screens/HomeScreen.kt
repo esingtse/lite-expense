@@ -24,11 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -56,6 +58,7 @@ import com.esing.jizhang.data.LedgerRecord
 import com.esing.jizhang.data.LedgerState
 import com.esing.jizhang.data.NoteTagPrefs
 import com.esing.jizhang.data.RecordSort
+import com.esing.jizhang.data.SyncStatus
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.DayHeader
 import com.esing.jizhang.ui.components.EmptyState
@@ -71,6 +74,7 @@ import com.esing.jizhang.util.formatAmount
 import com.esing.jizhang.util.monthTitle
 import java.time.YearMonth
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: LedgerState,
@@ -88,7 +92,9 @@ fun HomeScreen(
     onAmountClick: (LedgerRecord) -> Unit,
     showBackToMonthly: Boolean = false,
     onBackToMonthly: () -> Unit = {},
-    onStatusBarWhiteChange: (Boolean) -> Unit = {}
+    onStatusBarWhiteChange: (Boolean) -> Unit = {},
+    syncStatus: SyncStatus = SyncStatus(),
+    onSyncNow: () -> Unit = {}
 ) {
     val palette = AppTheme.colors
     val currentMonth = YearMonth.now()
@@ -120,8 +126,21 @@ fun HomeScreen(
     var showMonthPicker by remember { mutableStateOf(false) }
     var openRecordKey by remember { mutableStateOf<Any?>(null) }
     var noteEditing by remember { mutableStateOf<LedgerRecord?>(null) }
+    var pullRefreshing by remember { mutableStateOf(false) }
+    // 同步结束后收起下拉指示器
+    LaunchedEffect(syncStatus.syncing, syncStatus.lastSyncAt) {
+        if (pullRefreshing && !syncStatus.syncing) pullRefreshing = false
+    }
 
     Box(Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = pullRefreshing,
+            onRefresh = {
+                pullRefreshing = true
+                onSyncNow()
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -317,6 +336,7 @@ fun HomeScreen(
                     )
                 }
             }
+        }
         }
     }
 

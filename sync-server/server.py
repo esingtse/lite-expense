@@ -40,6 +40,13 @@ def year_of(value: str) -> int:
     return datetime.now().year
 
 
+def as_int(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def device_summary() -> list:
     if not os.path.isdir(DATA_DIR):
         return []
@@ -65,7 +72,29 @@ def mask_device(device: str) -> str:
     return device
 
 
+def ledger_revision(stored: dict) -> int:
+    """账本变更时间：优先用上传方给的 ledgerUpdatedAt，旧备份回退到条目里的最新时间。"""
+    value = as_int(stored.get("ledgerUpdatedAt"))
+    if value > 0:
+        return value
+    ledger = stored.get("ledger")
+    if not isinstance(ledger, dict):
+        return 0
+    times = []
+    for record in ledger.get("records") or []:
+        if isinstance(record, dict):
+            times.append(as_int(record.get("createdAt")))
+    for record in ledger.get("familyRecords") or []:
+        if isinstance(record, dict):
+            times.append(max(as_int(record.get("createdAt")), as_int(record.get("updatedAt"))))
+    deleted = ledger.get("familyDeleted")
+    if isinstance(deleted, dict):
+        times.extend(as_int(item) for item in deleted.values())
+    return max(times) if times else 0
+
+
 def latest_snapshot(device: str):
+    """返回该手机号记录最新的快照：先比账本变更时间，再比文件时间。"""
     device_dir = os.path.join(DATA_DIR, device)
     if not os.path.isdir(device_dir):
         return None
@@ -77,22 +106,19 @@ def latest_snapshot(device: str):
             path = os.path.join(root, name)
             try:
                 mtime = os.path.getmtime(path)
-            except OSError:
+                with open(path, "r", encoding="utf-8") as handle:
+                    stored = json.load(handle)
+            except (OSError, ValueError):
                 continue
-            if newest is None or mtime > newest[0]:
-                newest = (mtime, path)
+            if not isinstance(stored, dict):
+                continue
+            rank = (ledger_revision(stored), mtime)
+            if newest is None or rank > newest[0]:
+                newest = (rank, path, stored)
     if newest is None:
         return None
-    path = newest[1]
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            stored = json.load(handle)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(stored, dict):
-        return None
-    relative = os.path.relpath(path, DATA_DIR).replace(os.sep, "/")
-    return relative, stored
+    relative = os.path.relpath(newest[1], DATA_DIR).replace(os.sep, "/")
+    return relative, newest[2]
 
 
 def cleanup(year_dir: str) -> int:
@@ -310,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                     "file": relative,
                     "deviceName": stored.get("deviceName", ""),
                     "receivedAt": stored.get("receivedAt", ""),
+                    "ledgerUpdatedAt": ledger_revision(stored),
                     "ledger": stored.get("ledger", {}),
                 },
             )
@@ -382,6 +409,8 @@ class Handler(BaseHTTPRequestHandler):
                 "deviceName": str(payload.get("deviceName", ""))[:80],
                 "exportedAt": str(payload.get("exportedAt", ""))[:40],
                 "receivedAt": iso_now(),
+                # 账本变更时间：客户端据此判断本机和备份谁更新
+                "ledgerUpdatedAt": as_int(payload.get("ledgerUpdatedAt")),
                 "ledger": ledger,
             }
             temp = target + ".tmp"

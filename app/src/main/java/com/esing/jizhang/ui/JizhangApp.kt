@@ -259,7 +259,9 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                                 onAmountClick = { quickEdit = it },
                                 showBackToMonthly = monthlyReturn != null,
                                 onBackToMonthly = ::backToMonthly,
-                                onStatusBarWhiteChange = { homeStatusBarWhite = it }
+                                onStatusBarWhiteChange = { homeStatusBarWhite = it },
+                                syncStatus = syncStatus,
+                                onSyncNow = viewModel::syncFromPull
                             )
                         }
                         Route.Charts -> ChartsScreen(
@@ -304,7 +306,6 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onSyncNow = viewModel::syncNow,
                             phone = phone,
                             onChangePhone = viewModel::bindPhone,
-                            onRestoreBackup = viewModel::restoreBackup,
                             onAutoBookkeepChange = viewModel::setAutoBookkeep,
                             onAutoChannelChange = viewModel::setAutoChannel,
                             onTestAutoNotify = viewModel::testAutoNotify,

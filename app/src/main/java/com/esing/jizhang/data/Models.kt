@@ -62,7 +62,9 @@ data class LedgerRecord(
     val note: String,
     val date: LocalDate,
     val createdAt: Long,
-    val recurringKey: String? = null
+    val recurringKey: String? = null,
+    /** 最后修改时间，跨设备按条目合并时判断新旧；老数据默认等于创建时间。 */
+    val updatedAt: Long = createdAt
 )
 
 /** 家庭账本按年记录大额收支，类目由用户手填，和个人账本完全分开统计。 */
@@ -96,8 +98,28 @@ data class LedgerState(
     val records: List<LedgerRecord> = emptyList(),
     val categories: List<Category> = Defaults.categories,
     val rules: List<RecurringRule> = emptyList(),
+    /** 账单的删除墓碑：记录 ID -> 删除时间，跨设备同步时避免已删账单被旧快照带回。 */
+    val deletedRecords: Map<String, Long> = emptyMap(),
     val familyRecords: List<FamilyRecord> = emptyList(),
     /** 家庭账目的删除墓碑：记录 ID -> 删除时间，跨设备同步时避免已删记录被旧数据带回。 */
     val familyDeleted: Map<String, Long> = emptyMap(),
-    val theme: ThemeKey = ThemeKey.MINT
+    val theme: ThemeKey = ThemeKey.MINT,
+    /** 本机账本最后修改时间，同步时用来判断本机和服务器备份谁更新。 */
+    val updatedAt: Long = 0L
 )
+
+/** 账本的变更时间：只看个人账单相关数据，家庭账目和主题的改动不算，避免同步时误判谁更新。 */
+object LedgerRevision {
+    fun of(state: LedgerState): Long = maxOf(
+        state.updatedAt,
+        state.records.maxOfOrNull { it.createdAt } ?: 0L,
+        state.categories.maxOfOrNull { it.createdAt } ?: 0L
+    )
+
+    /** 这次改动是否影响个人账本（新增/编辑/删除账单、分类、定时规则）。 */
+    fun isPersonalChange(current: LedgerState, next: LedgerState): Boolean =
+        next.records != current.records ||
+            next.rules != current.rules ||
+            next.categories != current.categories ||
+            next.deletedRecords != current.deletedRecords
+}

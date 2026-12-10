@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
@@ -158,7 +157,6 @@ fun SettingsScreen(
     onSyncNow: () -> Unit,
     phone: String?,
     onChangePhone: (String) -> Unit,
-    onRestoreBackup: () -> Unit,
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
     onTestAutoNotify: () -> Unit,
@@ -183,7 +181,6 @@ fun SettingsScreen(
     var importSummary by remember { mutableStateOf<ImportSummary?>(null) }
     var showSyncDialog by remember { mutableStateOf(false) }
     var showPhoneDialog by remember { mutableStateOf(false) }
-    var showRestoreConfirm by remember { mutableStateOf(false) }
     var showBackgroundHelp by remember { mutableStateOf(false) }
     var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.get(context)) }
     val updateScope = rememberCoroutineScope()
@@ -193,23 +190,9 @@ fun SettingsScreen(
     var updateProgress by remember { mutableStateOf(0f) }
     var pendingApk by remember { mutableStateOf<File?>(null) }
     var showInstallPermission by remember { mutableStateOf(false) }
-    var syncSuccess by remember { mutableStateOf(false) }
-    var waitingForSync by remember { mutableStateOf(false) }
     // 我的页只保留入口，点进去再展示具体设置
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = section != null) { section = null }
-
-    // 手动同步完成且成功后，短暂显示绿色「同步成功」
-    LaunchedEffect(syncStatus) {
-        if (waitingForSync && !syncStatus.syncing) {
-            waitingForSync = false
-            if (syncStatus.lastOk) {
-                syncSuccess = true
-                delay(5_000L)
-                syncSuccess = false
-            }
-        }
-    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasNotificationAccess by remember {
@@ -861,24 +844,18 @@ fun SettingsScreen(
                     icon = Icons.Filled.Sync,
                     title = "立即同步",
                     subtitle = when {
-                        syncSuccess -> "同步成功"
                         syncStatus.syncing -> "正在同步…"
+                        syncStatus.lastMessage.isNotBlank() -> syncStatus.lastMessage
                         else -> null
                     },
-                    subtitleColor = if (syncSuccess) palette.income else null,
+                    subtitleColor = if (syncStatus.lastOk) palette.income else null,
                     onClick = {
                         if (!syncConfig.enabled) {
                             onMessage("请先开启自动同步")
                         } else if (!syncStatus.syncing) {
-                            waitingForSync = true
                             onSyncNow()
                         }
                     }
-                )
-                DataRow(
-                    icon = Icons.Filled.Restore,
-                    title = "从服务器恢复",
-                    onClick = { showRestoreConfirm = true }
                 )
                 DataRow(
                     icon = Icons.Filled.Settings,
@@ -1231,17 +1208,6 @@ fun SettingsScreen(
             current = category.emoji,
             onDismiss = { emojiTarget = null },
             onSelect = { emoji -> onChangeCategoryEmoji(category.id, emoji) }
-        )
-    }
-
-    if (showRestoreConfirm) {
-        ConfirmDialog(
-            title = "从服务器恢复？",
-            message = "会用该手机号的最新备份覆盖本机的账单、家庭账本、定时规则和分类。",
-            confirmLabel = "恢复",
-            danger = true,
-            onDismiss = { showRestoreConfirm = false },
-            onConfirm = { onRestoreBackup() }
         )
     }
 

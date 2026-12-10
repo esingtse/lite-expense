@@ -5,13 +5,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.esing.jizhang.util.UserIdentity
 import com.esing.jizhang.util.roundMoney
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.util.UUID
 
@@ -34,6 +39,9 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _autoEnabled = MutableStateFlow(AutoBookkeepPrefs.isEnabled(application))
     private val _autoChannels = MutableStateFlow(AutoBookkeepPrefs.enabledChannels(application))
     private val _phone = MutableStateFlow(UserIdentity.get(application))
+    private val syncMutex = Mutex()
+    /** 前台心跳任务，App 进入后台时取消。 */
+    private var foregroundSyncJob: Job? = null
 
     val state: StateFlow<LedgerState> = _state.asStateFlow()
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -44,15 +52,19 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     val phone: StateFlow<String?> = _phone.asStateFlow()
 
     init {
-        val loaded = storage.load()
-        val materialized = RecurringEngine.materialize(loaded)
-        val (merged, autoCount) = mergeAutoRecords(materialized.state)
-        _state.value = merged
-        if (merged != loaded) {
-            storage.save(merged)
+        var recurringCreated = 0
+        var autoCount = 0
+        // 原子读改写，避免与后台同步互相覆盖
+        storage.update { disk ->
+            val materialized = RecurringEngine.materialize(disk)
+            recurringCreated = materialized.created
+            val (merged, auto) = mergeAutoRecords(materialized.state)
+            autoCount = auto
+            merged
         }
-        if (materialized.created > 0) {
-            _messages.tryEmit("已自动补记 ${materialized.created} 笔定时账目")
+        _state.value = storage.load()
+        if (recurringCreated > 0) {
+            _messages.tryEmit("已自动补记 $recurringCreated 笔定时账目")
         }
         if (autoCount > 0) {
             _messages.tryEmit("已自动记入 $autoCount 笔支付宝账单")
@@ -67,22 +79,79 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             if (message != null) _messages.tryEmit(message)
             return
         }
-        _state.value = newState
-        storage.save(newState)
+        // 只有账单、分类、规则变化才刷新变更时间；改家庭账本或主题不影响同步判定
+        val stamped = newState.copy(
+            updatedAt = if (LedgerRevision.isPersonalChange(_state.value, newState)) {
+                System.currentTimeMillis()
+            } else {
+                _state.value.updatedAt
+            }
+        )
+        _state.value = stamped
+        storage.save(stamped)
         if (message != null) _messages.tryEmit(message)
+    }
+
+    /**
+     * 前台无感同步：先确认服务器可达，再每 3 秒静默合并一次。
+     * 连不上服务器就完全不启动，避免离线时反复失败。
+     */
+    fun startForegroundSync() {
+        if (foregroundSyncJob?.isActive == true) return
+        val config = syncPrefs.load()
+        if (!config.enabled || config.serverUrl.isBlank()) return
+        if (UserIdentity.get(getApplication()) == null) return
+        foregroundSyncJob = viewModelScope.launch {
+            if (!SyncClient.isReachable(getApplication())) return@launch
+            // 首次带力上传，顺带同步家庭账本
+            var force = true
+            while (isActive) {
+                runSilentSync(force)
+                force = false
+                delay(FOREGROUND_SYNC_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** App 进入后台时暂停心跳。 */
+    fun stopForegroundSync() {
+        foregroundSyncJob?.cancel()
+        foregroundSyncJob = null
+    }
+
+    private suspend fun runSilentSync(force: Boolean) {
+        val result = syncMutex.withLock { SyncClient.sync(getApplication(), force) }
+        val previous = _syncStatus.value
+        // 3 秒一次，状态没变化就不动界面
+        if (previous.lastOk != result.ok || previous.lastMessage != result.message) {
+            val status = SyncStatus(
+                lastSyncAt = System.currentTimeMillis(),
+                lastOk = result.ok,
+                lastMessage = result.message
+            )
+            syncPrefs.saveStatus(status)
+            _syncStatus.value = status
+        }
+        if (result.ok && result.updated) refresh()
     }
 
     /** 从磁盘重新载入，合并后台 WorkManager 可能生成的账目 */
     fun refresh() {
-        val disk = storage.load()
-        val materialized = RecurringEngine.materialize(disk)
-        val (merged, autoCount) = mergeAutoRecords(materialized.state)
-        if (merged != _state.value) {
-            _state.value = merged
-            storage.save(merged)
+        var recurringCreated = 0
+        var autoCount = 0
+        storage.update { disk ->
+            val materialized = RecurringEngine.materialize(disk)
+            recurringCreated = materialized.created
+            val (merged, auto) = mergeAutoRecords(materialized.state)
+            autoCount = auto
+            merged
         }
-        if (materialized.created > 0) {
-            _messages.tryEmit("已自动补记 ${materialized.created} 笔定时账目")
+        val disk = storage.load()
+        if (disk != _state.value) {
+            _state.value = disk
+        }
+        if (recurringCreated > 0) {
+            _messages.tryEmit("已自动补记 $recurringCreated 笔定时账目")
         }
         if (autoCount > 0) {
             _messages.tryEmit("已自动记入 $autoCount 笔支付宝账单")
@@ -127,15 +196,30 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateRecord(record: LedgerRecord) {
         if (record.amount <= 0) return
+        val now = System.currentTimeMillis()
         val updated = _state.value.records.map {
-            if (it.id == record.id) record.copy(amount = roundMoney(record.amount), note = record.note.trim()) else it
+            if (it.id == record.id) {
+                record.copy(
+                    amount = roundMoney(record.amount),
+                    note = record.note.trim(),
+                    updatedAt = now
+                )
+            } else {
+                it
+            }
         }
         commit(_state.value.copy(records = updated), "已保存修改")
     }
 
     fun deleteRecord(recordId: String) {
+        val state = _state.value
+        val now = System.currentTimeMillis()
         commit(
-            _state.value.copy(records = _state.value.records.filterNot { it.id == recordId }),
+            state.copy(
+                records = state.records.filterNot { it.id == recordId },
+                // 写墓碑，避免另一台设备的旧快照把这条带回来
+                deletedRecords = state.deletedRecords + (recordId to now)
+            ),
             "已删除这笔记录"
         )
     }
@@ -145,8 +229,12 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         val state = _state.value
         val remaining = state.records.filterNot { it.id in recordIds }
         if (remaining.size == state.records.size) return
+        val now = System.currentTimeMillis()
         commit(
-            state.copy(records = remaining),
+            state.copy(
+                records = remaining,
+                deletedRecords = state.deletedRecords + recordIds.associateWith { now }
+            ),
             "已删除 ${state.records.size - remaining.size} 笔记录"
         )
     }
@@ -154,11 +242,12 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     fun changeRecordsCategory(recordIds: Set<String>, categoryId: String) {
         if (recordIds.isEmpty()) return
         val category = _state.value.categories.firstOrNull { it.id == categoryId } ?: return
+        val now = System.currentTimeMillis()
         var changed = 0
         val updated = _state.value.records.map { record ->
             if (record.id in recordIds && record.type == category.type) {
                 changed++
-                record.copy(categoryId = categoryId)
+                record.copy(categoryId = categoryId, updatedAt = now)
             } else {
                 record
             }
@@ -247,11 +336,16 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun syncNow() {
+    fun syncNow() = runSync(showMessage = true, force = true)
+
+    /** 明细页下拉刷新：只拉取最新内容，本地没变化就不重复上传，也不弹提示。 */
+    fun syncFromPull() = runSync(showMessage = false, force = false)
+
+    private fun runSync(showMessage: Boolean, force: Boolean) {
         if (_syncStatus.value.syncing) return
         _syncStatus.value = _syncStatus.value.copy(syncing = true)
         viewModelScope.launch {
-            val result = SyncClient.upload(getApplication())
+            val result = syncMutex.withLock { SyncClient.sync(getApplication(), force) }
             val status = SyncStatus(
                 lastSyncAt = System.currentTimeMillis(),
                 lastOk = result.ok,
@@ -260,7 +354,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             syncPrefs.saveStatus(status)
             _syncStatus.value = status
             refresh()
-            _messages.tryEmit(result.message)
+            if (showMessage) _messages.tryEmit(result.message)
         }
     }
 
@@ -288,26 +382,13 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         val local = storage.load()
         val empty = local.records.isEmpty() && local.rules.isEmpty() &&
             local.familyRecords.isEmpty() && local.categories.none { it.custom }
-        if (firstBind && empty) {
-            viewModelScope.launch {
-                _messages.tryEmit("正在查找 ${UserIdentity.masked(normalized)} 的备份…")
-                val result = SyncClient.restoreLatest(getApplication())
-                if (result.ok) refresh()
-                _messages.tryEmit(result.message)
-            }
+        if (empty) {
+            _messages.tryEmit("正在查找 ${UserIdentity.masked(normalized)} 的备份…")
         } else {
             _messages.tryEmit("手机号已绑定：${UserIdentity.masked(normalized)}")
-            if (current.serverUrl.isNotBlank()) syncNow()
         }
-    }
-
-    fun restoreBackup() {
-        viewModelScope.launch {
-            _messages.tryEmit("正在从服务器恢复备份…")
-            val result = SyncClient.restoreLatest(getApplication())
-            if (result.ok) refresh()
-            _messages.tryEmit(result.message)
-        }
+        // 统一走一次同步：服务器备份更新就拉取，本机更新就上传
+        if (current.serverUrl.isNotBlank()) syncNow()
     }
 
     fun setAutoBookkeep(enabled: Boolean) {
@@ -488,11 +569,14 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearAll() {
         val state = _state.value
+        val now = System.currentTimeMillis()
         commit(
             LedgerState(
                 records = emptyList(),
                 categories = Defaults.categories,
                 rules = emptyList(),
+                // 给清掉的账单写墓碑，另一台设备同步时也会删除
+                deletedRecords = state.records.associate { it.id to now },
                 familyRecords = state.familyRecords,
                 familyDeleted = state.familyDeleted,
                 theme = state.theme
@@ -502,4 +586,9 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun csvTemplate(): String = CsvCodec.template()
+
+    companion object {
+        /** 前台无感同步的间隔。 */
+        private const val FOREGROUND_SYNC_INTERVAL_MS = 3_000L
+    }
 }

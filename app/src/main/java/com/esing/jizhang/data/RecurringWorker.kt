@@ -20,8 +20,8 @@ class RecurringWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         runCatching {
             val storage = LedgerStorage(applicationContext)
-            val materialized = RecurringEngine.materialize(storage.load(), LocalDate.now())
-            if (materialized.created > 0) storage.save(materialized.state)
+            // 原子读改写，避免与前台同步或用户操作互相覆盖
+            storage.update { RecurringEngine.materialize(it, LocalDate.now()).state }
             Result.success()
         }.getOrElse { Result.retry() }
     }

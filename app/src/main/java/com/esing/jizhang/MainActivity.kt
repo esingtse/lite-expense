@@ -40,6 +40,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // 前台每 3 秒无感同步，进后台自动暂停
+        viewModel.startForegroundSync()
+    }
+
+    override fun onStop() {
+        viewModel.stopForegroundSync()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refresh()

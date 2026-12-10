@@ -48,6 +48,7 @@ payload = {
     "deviceId": "test-device",
     "deviceName": "OnePlus 9R",
     "exportedAt": "2026-12-07T22:00:00+08:00",
+    "ledgerUpdatedAt": 1000,
     "ledger": {"version": 2, "records": [], "familyRecords": [{"amount": 100}]},
 }
 for _ in range(9):
@@ -67,6 +68,19 @@ with open(os.path.join(saved, names[-1]), encoding="utf-8") as handle:
     stored = json.load(handle)
 assert stored["deviceName"] == "OnePlus 9R"
 assert stored["ledger"]["familyRecords"][0]["amount"] == 100
+assert stored["ledgerUpdatedAt"] == 1000
+
+# 后上传的旧记录不能变成「最新备份」
+stale = dict(payload, ledgerUpdatedAt=500)
+code, text = request("/api/sync", method="POST", body=stale)
+assert code == 200, text
+req_headers = {"Authorization": f"Bearer {TOKEN}", "X-Device-Id": "test-device"}
+req = urllib.request.Request(base + "/api/backup/latest")
+for key, value in req_headers.items():
+    req.add_header(key, value)
+with urllib.request.urlopen(req) as resp:
+    latest = json.loads(resp.read().decode())
+assert latest["ledgerUpdatedAt"] == 1000, latest
 
 root = request("/", token=None)
 assert root[0] == 200 and "test-device" in root[1]
