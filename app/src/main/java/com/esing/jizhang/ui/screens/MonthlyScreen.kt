@@ -66,7 +66,8 @@ fun MonthlyScreen(
     val yearRecords = remember(state.records, year) { Stats.inYear(state.records, year) }
     val yearSummary = remember(yearRecords) { Stats.summary(yearRecords) }
     val monthly = remember(yearRecords) {
-        (1..12).map { value ->
+        // 倒序展示，最近月份在前
+        (12 downTo 1).map { value ->
             val ym = YearMonth.of(year, value)
             val records = Stats.inMonth(yearRecords, ym)
             Triple(ym, Stats.summary(records), records.size)
