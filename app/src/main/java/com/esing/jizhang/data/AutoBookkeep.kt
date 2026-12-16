@@ -277,6 +277,7 @@ object AutoBookkeepPrefs {
     private const val KEY_RECENT = "recent"
     private const val KEY_SEEN = "seen_notifications"
     private const val KEY_CHANNEL_PREFIX = "channel_"
+    private const val KEY_DEFAULT_CATEGORY_PREFIX = "default_category_"
     private const val DEDUPE_WINDOW_MS = AUTO_DEDUPE_WINDOW_MS
     private const val SEEN_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
@@ -291,6 +292,24 @@ object AutoBookkeepPrefs {
     fun isChannelEnabled(context: Context, channel: AutoChannel): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_CHANNEL_PREFIX + channel.name, channel != AutoChannel.BANK_SMS)
+
+    /** 用户为自动记账指定的默认分类，空字符串表示按商户关键词自动识别。 */
+    fun defaultCategory(context: Context, type: TxType): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_DEFAULT_CATEGORY_PREFIX + type.name, "").orEmpty()
+
+    fun defaultCategories(context: Context): Map<TxType, String> =
+        TxType.entries.associateWith { defaultCategory(context, it) }
+
+    fun setDefaultCategory(context: Context, type: TxType, categoryId: String) {
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (categoryId.isBlank()) {
+            editor.remove(KEY_DEFAULT_CATEGORY_PREFIX + type.name)
+        } else {
+            editor.putString(KEY_DEFAULT_CATEGORY_PREFIX + type.name, categoryId)
+        }
+        editor.apply()
+    }
 
     fun resetDedupe(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -434,6 +453,18 @@ class AutoPendingStore(context: Context) {
     }
 }
 
+/** 配置的默认分类优先；分类被删除或类型不符时回退到关键词识别结果。 */
+internal fun resolveAutoCategory(
+    configuredId: String?,
+    type: TxType,
+    fallbackId: String,
+    categories: List<Category>
+): String {
+    if (configuredId.isNullOrBlank()) return fallbackId
+    val configured = categories.firstOrNull { it.id == configuredId && it.type == type }
+    return configured?.id ?: fallbackId
+}
+
 private fun dedupeKeys(payment: ParsedPayment): List<String> {
     val note = payment.note.lowercase().replace(Regex("\\s+"), "").take(20)
     return listOf(
@@ -456,19 +487,26 @@ private fun queuePayment(
     val date = Instant.ofEpochMilli(timestamp)
         .atZone(ZoneId.systemDefault())
         .toLocalDate()
+    val ledger = LedgerStorage(context).load()
+    val categoryId = resolveAutoCategory(
+        AutoBookkeepPrefs.defaultCategory(context, payment.type),
+        payment.type,
+        payment.categoryId,
+        ledger.categories
+    )
     val record = LedgerRecord(
         id = "auto-" + UUID.randomUUID().toString().take(12),
         type = payment.type,
         amount = payment.amount,
-        categoryId = payment.categoryId,
+        categoryId = categoryId,
         note = note,
         date = date,
         createdAt = timestamp
     )
     AutoPendingStore(context).append(record)
     AutoBookkeepBus.notifyChanged()
-    val categoryName = LedgerStorage(context).load().categories
-        .firstOrNull { it.id == payment.categoryId }?.name ?: "未分类"
+    val categoryName = ledger.categories
+        .firstOrNull { it.id == categoryId }?.name ?: "未分类"
     AutoBookkeepNotifier.show(context, payment, categoryName)
     Log.d("AutoBookkeep", "queued ${payment.channel.name} ${payment.type.name} ${payment.amount}")
     return true

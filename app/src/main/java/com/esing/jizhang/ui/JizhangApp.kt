@@ -129,6 +129,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     val syncConfig by viewModel.syncConfig.collectAsStateWithLifecycle()
     val autoEnabled by viewModel.autoEnabled.collectAsStateWithLifecycle()
     val autoChannels by viewModel.autoChannels.collectAsStateWithLifecycle()
+    val autoDefaultCategories by viewModel.autoDefaultCategories.collectAsStateWithLifecycle()
     val phone by viewModel.phone.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -289,6 +290,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             syncConfig = syncConfig,
                             autoEnabled = autoEnabled,
                             autoChannels = autoChannels,
+                            autoDefaultCategories = autoDefaultCategories,
                             onThemeChange = viewModel::setTheme,
                             onAddCategory = viewModel::addCategory,
                             onDeleteCategory = viewModel::deleteCategory,
@@ -308,6 +310,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onChangePhone = viewModel::bindPhone,
                             onAutoBookkeepChange = viewModel::setAutoBookkeep,
                             onAutoChannelChange = viewModel::setAutoChannel,
+                            onAutoDefaultCategoryChange = viewModel::setAutoDefaultCategory,
                             onTestAutoNotify = viewModel::testAutoNotify,
                             onResetAutoDedupe = viewModel::resetAutoDedupe,
                             onMessage = ::showMessage

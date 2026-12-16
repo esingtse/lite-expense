@@ -38,6 +38,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _syncConfig = MutableStateFlow(syncPrefs.load())
     private val _autoEnabled = MutableStateFlow(AutoBookkeepPrefs.isEnabled(application))
     private val _autoChannels = MutableStateFlow(AutoBookkeepPrefs.enabledChannels(application))
+    private val _autoDefaults = MutableStateFlow(AutoBookkeepPrefs.defaultCategories(application))
     private val _phone = MutableStateFlow(UserIdentity.get(application))
     private val syncMutex = Mutex()
     /** 前台心跳任务，App 进入后台时取消。 */
@@ -49,6 +50,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     val syncConfig: StateFlow<SyncConfig> = _syncConfig.asStateFlow()
     val autoEnabled: StateFlow<Boolean> = _autoEnabled.asStateFlow()
     val autoChannels: StateFlow<Set<AutoChannel>> = _autoChannels.asStateFlow()
+    val autoDefaultCategories: StateFlow<Map<TxType, String>> = _autoDefaults.asStateFlow()
     val phone: StateFlow<String?> = _phone.asStateFlow()
 
     init {
@@ -160,6 +162,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _syncConfig.value = syncPrefs.load()
         _autoEnabled.value = AutoBookkeepPrefs.isEnabled(getApplication())
         _autoChannels.value = AutoBookkeepPrefs.enabledChannels(getApplication())
+        _autoDefaults.value = AutoBookkeepPrefs.defaultCategories(getApplication())
         _phone.value = UserIdentity.get(getApplication())
     }
 
@@ -414,6 +417,16 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun setAutoDefaultCategory(type: TxType, categoryId: String) {
+        AutoBookkeepPrefs.setDefaultCategory(getApplication(), type, categoryId)
+        _autoDefaults.value = AutoBookkeepPrefs.defaultCategories(getApplication())
+        val category = _state.value.categories.firstOrNull { it.id == categoryId && it.type == type }
+        _messages.tryEmit(
+            if (category != null) "自动记账默认${type.label}分类已设为「${category.name}」"
+            else "已恢复按关键词识别自动记账${type.label}分类"
+        )
+    }
+
     fun testAutoNotify() {
         val context = getApplication<Application>()
         val payment = ParsedPayment(
@@ -423,21 +436,29 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             note = "午餐",
             channel = AutoChannel.ALIPAY
         )
+        val categories = _state.value.categories
+        val categoryId = resolveAutoCategory(
+            AutoBookkeepPrefs.defaultCategory(context, payment.type),
+            payment.type,
+            payment.categoryId,
+            categories
+        )
+        val categoryName = categories.firstOrNull { it.id == categoryId }?.name ?: "未分类"
         // 模拟一次完整的自动记账：写入待入账队列、发通知、刷新明细
         AutoPendingStore(context).append(
             LedgerRecord(
                 id = "auto-" + UUID.randomUUID().toString().take(12),
                 type = payment.type,
                 amount = payment.amount,
-                categoryId = payment.categoryId,
+                categoryId = categoryId,
                 note = "测试自动记账 · ${payment.note}",
                 date = LocalDate.now(),
                 createdAt = System.currentTimeMillis()
             )
         )
-        AutoBookkeepNotifier.show(context, payment, "餐饮")
+        AutoBookkeepNotifier.show(context, payment, categoryName)
         refresh()
-        _messages.tryEmit("已模拟一笔自动记账：¥12.34 餐饮，可在明细中删除")
+        _messages.tryEmit("已模拟一笔自动记账：¥12.34 $categoryName，可在明细中删除")
     }
 
     fun resetAutoDedupe() {
@@ -495,6 +516,14 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             ),
             "已删除分类，相关账单归入「${fallback.name}」"
         )
+        // 被删除的分类如果正被设为自动记账默认分类，回退到关键词识别
+        val cleared = TxType.entries.filter {
+            AutoBookkeepPrefs.defaultCategory(getApplication(), it) == categoryId
+        }
+        if (cleared.isNotEmpty()) {
+            cleared.forEach { AutoBookkeepPrefs.setDefaultCategory(getApplication(), it, "") }
+            _autoDefaults.value = AutoBookkeepPrefs.defaultCategories(getApplication())
+        }
     }
 
     fun saveRule(rule: RecurringRule) {

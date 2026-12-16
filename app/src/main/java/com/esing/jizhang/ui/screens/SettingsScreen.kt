@@ -26,11 +26,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -140,6 +143,7 @@ fun SettingsScreen(
     syncConfig: SyncConfig,
     autoEnabled: Boolean,
     autoChannels: Set<AutoChannel>,
+    autoDefaultCategories: Map<TxType, String>,
     onThemeChange: (ThemeKey) -> Unit,
     onAddCategory: (name: String, emoji: String, type: TxType) -> Category?,
     onDeleteCategory: (categoryId: String) -> Unit,
@@ -159,6 +163,7 @@ fun SettingsScreen(
     onChangePhone: (String) -> Unit,
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
+    onAutoDefaultCategoryChange: (TxType, String) -> Unit,
     onTestAutoNotify: () -> Unit,
     onResetAutoDedupe: () -> Unit,
     onMessage: (String) -> Unit
@@ -182,6 +187,7 @@ fun SettingsScreen(
     var showSyncDialog by remember { mutableStateOf(false) }
     var showPhoneDialog by remember { mutableStateOf(false) }
     var showBackgroundHelp by remember { mutableStateOf(false) }
+    var defaultCategoryTarget by remember { mutableStateOf<TxType?>(null) }
     var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.get(context)) }
     val updateScope = rememberCoroutineScope()
     var updateChecking by remember { mutableStateOf(false) }
@@ -569,6 +575,39 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "默认分类",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "设置后自动记账一律记入该分类，不设置则按商户关键词识别",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TxType.entries.forEach { type ->
+                            val category = state.categories.firstOrNull {
+                                it.id == autoDefaultCategories[type] && it.type == type
+                            }
+                            AutoDefaultCategoryChip(
+                                type = type,
+                                category = category,
+                                onClick = { defaultCategoryTarget = type }
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     if (hasNotificationAccess) {
                         Text(
@@ -945,6 +984,54 @@ fun SettingsScreen(
                 onAddCategory(name, emoji, categoryType)
                 showCategoryDialog = false
             }
+        )
+    }
+
+    defaultCategoryTarget?.let { type ->
+        val palette = AppTheme.colors
+        val categories = state.categories.filter { it.type == type }
+        val selectedId = autoDefaultCategories[type].orEmpty()
+        AlertDialog(
+            onDismissRequest = { defaultCategoryTarget = null },
+            title = { Text("选择默认${type.label}分类") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    AutoDefaultOptionRow(
+                        emoji = "✨",
+                        label = "智能识别",
+                        subtitle = "按商户关键词猜测分类",
+                        selected = selectedId.isBlank() ||
+                            categories.none { it.id == selectedId },
+                        onClick = {
+                            onAutoDefaultCategoryChange(type, "")
+                            defaultCategoryTarget = null
+                        }
+                    )
+                    categories.forEach { category ->
+                        HorizontalDivider(thickness = 0.6.dp, color = palette.line)
+                        AutoDefaultOptionRow(
+                            emoji = category.emoji,
+                            label = category.name,
+                            subtitle = null,
+                            selected = category.id == selectedId,
+                            onClick = {
+                                onAutoDefaultCategoryChange(type, category.id)
+                                defaultCategoryTarget = null
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { defaultCategoryTarget = null }) {
+                    Text("取消", color = palette.muted)
+                }
+            },
+            containerColor = Color.White
         )
     }
 
@@ -1546,6 +1633,85 @@ private fun HeaderAction(label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(start = 8.dp, end = 0.dp, top = 4.dp, bottom = 4.dp)
     )
+}
+
+@Composable
+private fun AutoDefaultCategoryChip(
+    type: TxType,
+    category: Category?,
+    onClick: () -> Unit
+) {
+    val palette = AppTheme.colors
+    val label = category?.let { "${it.emoji} ${it.name}" } ?: "智能识别"
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (category != null) palette.brandSoft else Color(0xFFF4F6F9),
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                type.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (category != null) palette.brand else palette.muted
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (category != null) palette.brandDeep else palette.ink
+            )
+        }
+    }
+}
+
+@Composable
+private fun AutoDefaultOptionRow(
+    emoji: String,
+    label: String,
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(emoji, fontSize = 20.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) palette.brandDeep else palette.ink,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+            }
+        }
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = "已选中",
+                tint = palette.brand,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }
 
 @Composable
