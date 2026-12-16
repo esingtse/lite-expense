@@ -1,5 +1,6 @@
 package com.esing.jizhang.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -7,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +17,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -65,8 +73,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.Defaults
 import com.esing.jizhang.data.LedgerRecord
@@ -644,94 +650,142 @@ fun NoteEditorDialog(
     onDismiss: () -> Unit,
     suggestions: List<String> = emptyList()
 ) {
-    var text by remember(initialNote) { mutableStateOf(initialNote) }
+    var text by remember(initialNote) { mutableStateOf("") }
+    // 用户主动清空原备注时才真正保存空值，否则无操作按原备注保存
+    var clearedOriginal by remember(initialNote) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val backgroundNote = initialNote.ifBlank { placeholder }
 
     fun submit() {
-        onSave(text)
+        val result = when {
+            text.isNotEmpty() -> text
+            clearedOriginal -> ""
+            else -> initialNote
+        }
+        onSave(result)
         onDismiss()
     }
 
-    Dialog(
-        onDismissRequest = { submit() },
-        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
+    BackHandler(onBack = { submit() })
+    // 用页面内浮层而不是 Dialog 窗口，才能复用主窗口准确的 IME inset，贴紧键盘上方
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.32f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { submit() }
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = Color.White,
-            shadowElevation = 8.dp
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                val keyboard = LocalSoftwareKeyboardController.current
-                LaunchedEffect(Unit) {
-                    focusRequester.requestFocus()
-                    keyboard?.show()
-                }
-                Text(
-                    "修改备注",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AppTheme.colors.ink
-                )
-                Spacer(Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 60) text = it },
-                    singleLine = true,
-                    placeholder = { Text(placeholder, color = AppTheme.colors.muted) },
-                    shape = RoundedCornerShape(14.dp),
-                    trailingIcon = if (text.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { text = "" }) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = "清空备注",
-                                    tint = AppTheme.colors.muted,
-                                    modifier = Modifier.size(18.dp)
-                                )
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    LaunchedEffect(Unit) {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    }
+                    Text(
+                        "修改备注",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AppTheme.colors.ink
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 60) text = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                if (clearedOriginal) placeholder else backgroundNote,
+                                color = AppTheme.colors.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        trailingIcon = when {
+                            text.isNotEmpty() -> {
+                                {
+                                    IconButton(onClick = { text = "" }) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "清空输入",
+                                            tint = AppTheme.colors.muted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
-                        }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                )
-                Spacer(Modifier.height(10.dp))
-                if (suggestions.isNotEmpty()) {
-                    Row(
+                            !clearedOriginal && initialNote.isNotBlank() -> {
+                                {
+                                    IconButton(onClick = { clearedOriginal = true }) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "清空原备注",
+                                            tint = AppTheme.colors.muted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            else -> null
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        suggestions.forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(AppTheme.colors.brandSoft)
-                                    .clickable { text = tag }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    tag,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = AppTheme.colors.brandDeep,
-                                    maxLines = 1
-                                )
+                            .focusRequester(focusRequester)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (suggestions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            suggestions.forEach { tag ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AppTheme.colors.brandSoft)
+                                        .clickable {
+                                            text = tag
+                                            clearedOriginal = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        tag,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = AppTheme.colors.brandDeep,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "点击输入框外任意位置保存",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppTheme.colors.muted
+                    )
                 }
-                Text(
-                    "点击输入框外任意位置保存",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AppTheme.colors.muted
-                )
             }
-        }
     }
 }
