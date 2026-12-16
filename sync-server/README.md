@@ -11,6 +11,7 @@
 - 所有写入先写临时文件再原子替换，避免半份 JSON。
 - 接口需要 Bearer Token；Token 在 `.env` 的 `SYNC_TOKEN` 里配置，App 端填同一个值。
 - 网页上手机号会打码显示（如 `138****8000`），目录仍按完整号码保存。
+- 应用内更新：`GET /api/version` 返回版本清单，`GET /api/apk` 下发安装包，不需要 Token；文件放在 `update/`（容器内 `/update`）。
 
 ## 家庭账本合并规则
 
@@ -29,9 +30,12 @@ data/
       ledger-20261207-220000.json
       ledger-20261208-220001.json
       ...
+update/
+  version.json
+  jizhang.apk
 ```
 
-每份文件包含 `deviceId`、`deviceName`、`exportedAt`、`receivedAt` 和完整 `ledger`（个人账单、分类、定时规则、家庭账本、主题）。
+每份文件包含 `deviceId`、`deviceName`、`exportedAt`、`receivedAt` 和完整 `ledger`（个人账单、分类、定时规则、家庭账本、主题）。`update/version.json` 由 `scripts/publish-update.ps1` 生成，包含 `versionCode`、`versionName`、`apk`、`size`、`sha256`、`notes`。
 
 ## 部署
 
@@ -67,6 +71,7 @@ Content-Type: application/json
   "deviceId": "...",
   "deviceName": "OnePlus ...",
   "exportedAt": "2026-12-07T22:00:00+08:00",
+  "ledgerUpdatedAt": 1765000000000,
   "ledger": { "version": 2, "records": [], "familyRecords": [], ... }
 }
 ```
@@ -98,7 +103,7 @@ Content-Type: application/json
 
 ### `GET /api/backup/latest`
 
-按请求头 `X-Device-Id`（手机号）返回该号码最新的完整快照，用于卸载重装后恢复：
+按请求头 `X-Device-Id`（手机号）返回该号码最新的完整快照，客户端用它比较本机与服务器谁的记账记录更新：
 
 ```http
 Authorization: Bearer <SYNC_TOKEN>
@@ -108,10 +113,33 @@ X-Device-Id: 13800138000
 返回：
 
 ```json
-{"ok": true, "file": "13800138000/2026/ledger-....json", "receivedAt": "...", "deviceName": "...", "ledger": { ... }}
+{"ok": true, "file": "13800138000/2026/ledger-....json", "receivedAt": "...", "deviceName": "...", "ledgerUpdatedAt": 1765000000000, "ledger": { ... }}
 ```
 
+`ledgerUpdatedAt` 是上传方账本的最后修改时间；旧备份没有这个字段时返回 0，客户端会回退到账本条目里的最新时间。
+
 没有备份时返回 `404`。
+
+### `GET /api/version`
+
+不需要 Token，返回 `update/version.json` 的内容：
+
+```json
+{
+  "versionCode": 44,
+  "versionName": "1.6.6",
+  "apk": "jizhang.apk",
+  "size": 11866740,
+  "sha256": "...",
+  "notes": "更新说明"
+}
+```
+
+没有清单时返回 `404`。
+
+### `GET /api/apk`
+
+不需要 Token，按 `version.json` 的 `apk` 字段下发安装包，`Content-Type` 为 `application/vnd.android.package-archive`。同一文件也可以用 `/jizhang.apk` 访问，便于清单里写相对路径。
 
 ## 修改 Token
 

@@ -8,7 +8,14 @@ import urllib.request
 
 TOKEN = "test-token"
 data_dir = tempfile.mkdtemp(prefix="jizhang-sync-")
-os.environ.update(PORT="18787", DATA_DIR=data_dir, SYNC_TOKEN=TOKEN, KEEP_FILES="7")
+update_dir = tempfile.mkdtemp(prefix="jizhang-update-")
+os.environ.update(
+    PORT="18787",
+    DATA_DIR=data_dir,
+    UPDATE_DIR=update_dir,
+    SYNC_TOKEN=TOKEN,
+    KEEP_FILES="7",
+)
 
 import server  # noqa: E402
 
@@ -41,6 +48,7 @@ payload = {
     "deviceId": "test-device",
     "deviceName": "OnePlus 9R",
     "exportedAt": "2026-12-07T22:00:00+08:00",
+    "ledgerUpdatedAt": 1000,
     "ledger": {"version": 2, "records": [], "familyRecords": [{"amount": 100}]},
 }
 for _ in range(9):
@@ -60,9 +68,46 @@ with open(os.path.join(saved, names[-1]), encoding="utf-8") as handle:
     stored = json.load(handle)
 assert stored["deviceName"] == "OnePlus 9R"
 assert stored["ledger"]["familyRecords"][0]["amount"] == 100
+assert stored["ledgerUpdatedAt"] == 1000
+
+# 后上传的旧记录不能变成「最新备份」
+stale = dict(payload, ledgerUpdatedAt=500)
+code, text = request("/api/sync", method="POST", body=stale)
+assert code == 200, text
+req_headers = {"Authorization": f"Bearer {TOKEN}", "X-Device-Id": "test-device"}
+req = urllib.request.Request(base + "/api/backup/latest")
+for key, value in req_headers.items():
+    req.add_header(key, value)
+with urllib.request.urlopen(req) as resp:
+    latest = json.loads(resp.read().decode())
+assert latest["ledgerUpdatedAt"] == 1000, latest
 
 root = request("/", token=None)
 assert root[0] == 200 and "test-device" in root[1]
+
+# 更新接口：无清单返回 404，有清单后可读版本并按清单下发 APK
+assert request("/api/version", token=None)[0] == 404
+assert request("/api/apk", token=None)[0] == 404
+apk_bytes = b"fake-apk-content"
+with open(os.path.join(update_dir, "jizhang.apk"), "wb") as handle:
+    handle.write(apk_bytes)
+manifest = {
+    "versionCode": 44,
+    "versionName": "1.6.6",
+    "apk": "jizhang.apk",
+    "size": len(apk_bytes),
+    "sha256": "x" * 64,
+    "notes": "test",
+}
+with open(os.path.join(update_dir, "version.json"), "w", encoding="utf-8") as handle:
+    json.dump(manifest, handle)
+
+code, text = request("/api/version", token=None)
+assert code == 200 and json.loads(text)["versionCode"] == 44
+code, body = request("/api/apk", token=None)
+assert code == 200 and body == apk_bytes.decode()
+code, body = request("/jizhang.apk", token=None)
+assert code == 200 and body == apk_bytes.decode()
 
 srv.shutdown()
 print("OK: auth / sync / year dir / keep-7 / dashboard all passed")

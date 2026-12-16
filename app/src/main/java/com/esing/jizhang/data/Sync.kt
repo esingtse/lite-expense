@@ -108,139 +108,217 @@ class SyncPreferences(context: Context) {
     }
 }
 
-data class SyncResult(val ok: Boolean, val message: String)
+/** updated 表示本机账本内容发生了变化，调用方据此决定是否刷新界面。 */
+data class SyncResult(val ok: Boolean, val message: String, val updated: Boolean = false)
 
-/** 把完整账本快照 POST 到家里的同步服务。 */
+private data class RemoteBackup(
+    val state: LedgerState,
+    val revision: Long
+)
+
+/**
+ * 同一个手机号在多台设备间同步完整快照。
+ * 账单按条目合并（同一 ID 取较新的一条，删除用墓碑），分类、定时规则、主题取较新的一端。
+ */
 object SyncClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
+    private val probeHttp = OkHttpClient.Builder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun upload(context: Context): SyncResult = withContext(Dispatchers.IO) {
+    /** 首次自动同步前探测服务器是否可达，不可达就不启动前台心跳。 */
+    suspend fun isReachable(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val config = SyncPreferences(context).load()
+        if (config.serverUrl.isBlank() || config.deviceId.isBlank()) return@withContext false
+        runCatching {
+            val request = Request.Builder()
+                .url(config.serverUrl.trimEnd('/') + "/health")
+                .get()
+                .build()
+            probeHttp.newCall(request).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * force=false 用于前台心跳：内容与服务器一致时只拉不推，
+     * 避免高频同步不断生成新快照，把服务器保留的历史轮转掉。
+     */
+    suspend fun sync(context: Context, force: Boolean = false): SyncResult = withContext(Dispatchers.IO) {
         val prefs = SyncPreferences(context)
         val config = prefs.load()
         if (config.serverUrl.isBlank()) return@withContext SyncResult(false, "请先填写服务器地址")
+        if (UserIdentity.get(context) == null || config.deviceId.isBlank()) {
+            return@withContext SyncResult(false, "请先绑定手机号码")
+        }
 
         runCatching {
             val storage = LedgerStorage(context)
-            val materialized = RecurringEngine.materialize(storage.load(), LocalDate.now())
-            if (materialized.created > 0) storage.save(materialized.state)
-            val state = materialized.state
+            // 原子补记定时账目，避免与 UI 线程的写入互相覆盖
+            storage.update { RecurringEngine.materialize(it, LocalDate.now()).state }
+            val local = storage.load()
+            val remote = fetchLatest(storage, config)
+                ?: return@runCatching push(storage, config, local, "已同步")
 
-            val ledger = JSONObject(storage.exportJson(state))
-            val payload = JSONObject().apply {
-                put("deviceId", config.deviceId)
-                put("deviceName", config.deviceName)
-                put("exportedAt", ZonedDateTime.now().toString())
-                put("ledger", ledger)
+            // 新设备 / 空账本直接采用服务器备份，省去逐条合并
+            val empty = local.records.isEmpty() && local.rules.isEmpty() &&
+                local.deletedRecords.isEmpty() && local.updatedAt == 0L &&
+                local.categories.none { it.custom }
+            if (empty) {
+                storage.save(remote.state)
+                return@runCatching SyncResult(
+                    true,
+                    "已从服务器恢复 ${remote.state.records.size} 笔账单、" +
+                        "${remote.state.familyRecords.size} 笔家庭账目",
+                    updated = true
+                )
             }
-            val url = config.serverUrl.trimEnd('/') + "/api/sync"
-            val request = Request.Builder()
-                .url(url)
+
+            // 合并期间用户可能又记了一笔，以磁盘上的最新状态为准
+            val latest = storage.load()
+            val remoteWins = remote.revision > LedgerRevision.of(latest)
+            val (records, deleted) = RecordsMerge.merge(
+                localRecords = latest.records,
+                localDeleted = latest.deletedRecords,
+                remoteRecords = remote.state.records,
+                remoteDeleted = remote.state.deletedRecords
+            )
+            val merged = latest.copy(
+                records = records,
+                deletedRecords = deleted,
+                rules = if (remoteWins) remote.state.rules else latest.rules,
+                categories = if (remoteWins) remote.state.categories else latest.categories,
+                theme = if (remoteWins) remote.state.theme else latest.theme,
+                updatedAt = maxOf(latest.updatedAt, remote.state.updatedAt)
+            )
+            if (merged != latest) storage.save(merged)
+            // 前台心跳在内容一致时不再上传，避免每分钟 20 份新快照
+            if (!force && sameContent(merged, remote.state)) {
+                return@runCatching SyncResult(true, "已同步", updated = merged != latest)
+            }
+            push(storage, config, merged, "已同步", updated = merged != latest)
+        }.getOrElse { error ->
+            SyncResult(false, "同步失败：${error.message ?: "网络异常"}")
+        }
+    }
+
+    /** 比较两份账本的内容是否一致；顺序不同不算差异。 */
+    private fun sameContent(a: LedgerState, b: LedgerState): Boolean =
+        a.records.associateBy { it.id } == b.records.associateBy { it.id } &&
+            a.deletedRecords == b.deletedRecords &&
+            a.rules.associateBy { it.id } == b.rules.associateBy { it.id } &&
+            a.categories.associateBy { it.id } == b.categories.associateBy { it.id } &&
+            a.theme == b.theme
+
+    /** 取服务器上该手机号的最新备份；没有备份或读取失败都返回 null。 */
+    private fun fetchLatest(storage: LedgerStorage, config: SyncConfig): RemoteBackup? {
+        val url = config.serverUrl.trimEnd('/') + "/api/backup/latest"
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer ${config.token}")
+            .header("X-Device-Id", config.deviceId)
+            .get()
+            .build()
+        return http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val body = runCatching {
+                JSONObject(response.body?.string().orEmpty())
+            }.getOrNull() ?: return@use null
+            val ledger = body.optJSONObject("ledger") ?: return@use null
+            val state = storage.importJson(ledger.toString()) ?: return@use null
+            if (state.records.isEmpty() && state.familyRecords.isEmpty() && state.rules.isEmpty()) {
+                return@use null
+            }
+            RemoteBackup(
+                state = state,
+                // 老备份里没有这个字段，回退到账本条目里的最新时间
+                revision = maxOf(body.optLong("ledgerUpdatedAt", 0L), LedgerRevision.of(state))
+            )
+        }
+    }
+
+    /** 上传本机快照，并顺带合并家庭账本。 */
+    private fun push(
+        storage: LedgerStorage,
+        config: SyncConfig,
+        state: LedgerState,
+        summary: String,
+        updated: Boolean = false
+    ): SyncResult {
+        val ledger = JSONObject(storage.exportJson(state))
+        val payload = JSONObject().apply {
+            put("deviceId", config.deviceId)
+            put("deviceName", config.deviceName)
+            put("exportedAt", ZonedDateTime.now().toString())
+            put("ledgerUpdatedAt", LedgerRevision.of(state))
+            put("ledger", ledger)
+        }
+        val url = config.serverUrl.trimEnd('/') + "/api/sync"
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer ${config.token}")
+            .header("X-Device-Id", config.deviceId)
+            .post(payload.toString().toRequestBody(jsonType))
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                return SyncResult(false, "同步失败：HTTP ${response.code}")
+            }
+        }
+
+        val familyMessage = runCatching {
+            val familyUrl = config.serverUrl.trimEnd('/') + "/api/family"
+            val familyRequest = Request.Builder()
+                .url(familyUrl)
                 .header("Authorization", "Bearer ${config.token}")
                 .header("X-Device-Id", config.deviceId)
-                .post(payload.toString().toRequestBody(jsonType))
+                .post(
+                    FamilySyncCodec.encode(state.familyRecords, state.familyDeleted)
+                        .toString()
+                        .toRequestBody(jsonType)
+                )
                 .build()
-
-            val saved = http.newCall(request).execute().use { response ->
+            http.newCall(familyRequest).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext SyncResult(false, "同步失败：HTTP ${response.code}")
-                }
-                runCatching { JSONObject(body) }.getOrNull()?.optString("file").orEmpty()
-            }
-
-            val familyMessage = runCatching {
-                val familyUrl = config.serverUrl.trimEnd('/') + "/api/family"
-                val familyRequest = Request.Builder()
-                    .url(familyUrl)
-                    .header("Authorization", "Bearer ${config.token}")
-                    .header("X-Device-Id", config.deviceId)
-                    .post(
-                        FamilySyncCodec.encode(state.familyRecords, state.familyDeleted)
-                            .toString()
-                            .toRequestBody(jsonType)
-                    )
-                    .build()
-                http.newCall(familyRequest).execute().use { response ->
-                    val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) error("HTTP ${response.code}")
-                    val remote = FamilySyncCodec.decode(JSONObject(body))
-                    // 上传期间本地可能又有改动，合并时以磁盘上的最新状态为准
-                    val latest = storage.load()
+                if (!response.isSuccessful) error("HTTP ${response.code}")
+                val remote = FamilySyncCodec.decode(JSONObject(body))
+                // 只回写家庭账本字段，不覆盖同步期间用户刚改的账单
+                var mergedCount = remote.records.size
+                storage.update { latest ->
                     val merged = FamilyMerge.merge(
                         localRecords = latest.familyRecords,
                         localDeleted = latest.familyDeleted,
                         remoteRecords = remote.records,
                         remoteDeleted = remote.deleted
                     )
-                    storage.save(
-                        latest.copy(
-                            familyRecords = merged.records,
-                            familyDeleted = merged.deleted
-                        )
+                    mergedCount = merged.records.size
+                    latest.copy(
+                        familyRecords = merged.records,
+                        familyDeleted = merged.deleted
                     )
-                    "家庭账本已同步 ${merged.records.size} 笔"
                 }
-            }.getOrElse { error ->
-                "家庭账本同步失败：${error.message ?: "网络异常"}"
-            }
-
-            SyncResult(
-                true,
-                buildString {
-                    append(if (saved.isNotBlank()) "已同步到 $saved" else "同步成功")
-                    append(" · ")
-                    append(familyMessage)
-                }
-            )
-        }.getOrElse { error ->
-            SyncResult(false, "同步失败：${error.message ?: "网络异常"}")
-        }
-    }
-
-    /** 按当前手机号从服务器取回最新快照并覆盖本地账本。 */
-    suspend fun restoreLatest(context: Context): SyncResult = withContext(Dispatchers.IO) {
-        val config = SyncPreferences(context).load()
-        if (config.serverUrl.isBlank()) return@withContext SyncResult(false, "请先填写服务器地址")
-        if (config.deviceId.isBlank()) return@withContext SyncResult(false, "请先绑定手机号码")
-
-        runCatching {
-            val url = config.serverUrl.trimEnd('/') + "/api/backup/latest"
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer ${config.token}")
-                .header("X-Device-Id", config.deviceId)
-                .get()
-                .build()
-            http.newCall(request).execute().use { response ->
-                if (response.code == 404) {
-                    return@withContext SyncResult(false, "服务器上没有该手机号的备份")
-                }
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext SyncResult(false, "恢复失败：HTTP ${response.code}")
-                }
-                val ledger = JSONObject(body).optJSONObject("ledger")
-                    ?: return@withContext SyncResult(false, "备份内容为空")
-                val storage = LedgerStorage(context)
-                val restored = storage.importJson(ledger.toString())
-                    ?: return@withContext SyncResult(false, "备份格式无法识别")
-                if (restored.records.isEmpty() && restored.familyRecords.isEmpty() && restored.rules.isEmpty()) {
-                    return@withContext SyncResult(false, "备份里没有可恢复的数据")
-                }
-                storage.save(restored)
-                SyncResult(
-                    true,
-                    "已恢复 ${restored.records.size} 笔账单、${restored.familyRecords.size} 笔家庭账目"
-                )
+                "家庭账本已同步 $mergedCount 笔"
             }
         }.getOrElse { error ->
-            SyncResult(false, "恢复失败：${error.message ?: "网络异常"}")
+            "家庭账本同步失败：${error.message ?: "网络异常"}"
         }
+
+        return SyncResult(
+            true,
+            buildString {
+                append("$summary，共 ${state.records.size} 笔账单")
+                append(" · ")
+                append(familyMessage)
+            },
+            updated = updated
+        )
     }
 }
 
@@ -254,7 +332,7 @@ class SyncWorker(
         val config = prefs.load()
         if (!config.enabled) return@withContext Result.success()
 
-        val result = SyncClient.upload(applicationContext)
+        val result = SyncClient.sync(applicationContext, force = true)
         prefs.saveStatus(
             SyncStatus(
                 lastSyncAt = System.currentTimeMillis(),

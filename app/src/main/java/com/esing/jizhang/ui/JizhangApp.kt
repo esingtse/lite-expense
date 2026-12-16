@@ -4,10 +4,21 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,6 +129,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     val syncConfig by viewModel.syncConfig.collectAsStateWithLifecycle()
     val autoEnabled by viewModel.autoEnabled.collectAsStateWithLifecycle()
     val autoChannels by viewModel.autoChannels.collectAsStateWithLifecycle()
+    val autoDefaultCategories by viewModel.autoDefaultCategories.collectAsStateWithLifecycle()
     val phone by viewModel.phone.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -209,7 +221,24 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                 Box(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    when (val current = mainRoute) {
+                    AnimatedContent(
+                        targetState = mainRoute,
+                        transitionSpec = {
+                            val tabs = listOf(Route.Home, Route.Charts, Route.Monthly, Route.Settings)
+                            val from = tabs.indexOf(initialState)
+                            val to = tabs.indexOf(targetState)
+                            if (from >= 0 && to >= 0) {
+                                // 底部页签之间按方向横移，其余页面用淡入淡出
+                                val dir = if (to > from) 1 else -1
+                                (slideInHorizontally(tween(240)) { w -> dir * w / 5 } + fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(240)) { w -> -dir * w / 5 } + fadeOut(tween(160)))
+                            } else {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                            }
+                        },
+                        label = "route"
+                    ) { current ->
+                    when (current) {
                         Route.Home -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -225,12 +254,15 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                                 onAdd = { editor = EditorState(date = LocalDate.now()) },
                                 onEdit = { editor = EditorState(record = it) },
                                 onDeleteRecord = { viewModel.deleteRecord(it.id) },
+                                onUpdateRecord = viewModel::updateRecord,
                                 onToggleSelect = ::toggleSelect,
                                 selectedIds = selectedIds,
                                 onAmountClick = { quickEdit = it },
                                 showBackToMonthly = monthlyReturn != null,
                                 onBackToMonthly = ::backToMonthly,
-                                onStatusBarWhiteChange = { homeStatusBarWhite = it }
+                                onStatusBarWhiteChange = { homeStatusBarWhite = it },
+                                syncStatus = syncStatus,
+                                onSyncNow = viewModel::syncFromPull
                             )
                         }
                         Route.Charts -> ChartsScreen(
@@ -258,6 +290,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             syncConfig = syncConfig,
                             autoEnabled = autoEnabled,
                             autoChannels = autoChannels,
+                            autoDefaultCategories = autoDefaultCategories,
                             onThemeChange = viewModel::setTheme,
                             onAddCategory = viewModel::addCategory,
                             onDeleteCategory = viewModel::deleteCategory,
@@ -275,9 +308,9 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onSyncNow = viewModel::syncNow,
                             phone = phone,
                             onChangePhone = viewModel::bindPhone,
-                            onRestoreBackup = viewModel::restoreBackup,
                             onAutoBookkeepChange = viewModel::setAutoBookkeep,
                             onAutoChannelChange = viewModel::setAutoChannel,
+                            onAutoDefaultCategoryChange = viewModel::setAutoDefaultCategory,
                             onTestAutoNotify = viewModel::testAutoNotify,
                             onResetAutoDedupe = viewModel::resetAutoDedupe,
                             onMessage = ::showMessage
@@ -302,6 +335,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onDelete = viewModel::deleteFamilyRecord
                         )
                         else -> Unit
+                    }
                     }
                 }
 
@@ -378,20 +412,29 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                     )
                 }
 
-                editor?.let { current ->
-                    AddRecordScreen(
-                        categories = state.categories,
-                        records = state.records,
-                        initial = current.record,
-                        initialDate = current.date,
-                        onClose = { editor = null },
-                        onSave = { type, amount, categoryId, note, date ->
-                            viewModel.addRecord(type, amount, categoryId, note, date)
-                        },
-                        onUpdate = viewModel::updateRecord,
-                        onDelete = { viewModel.deleteRecord(it.id) },
-                        onAddCategory = viewModel::addCategory
-                    )
+                // 记一笔从底部弹出；关闭时保留上一份状态用于退场动画
+                val lastEditor = remember { mutableStateOf<EditorState?>(null) }
+                if (editor != null) lastEditor.value = editor
+                AnimatedVisibility(
+                    visible = editor != null,
+                    enter = slideInVertically(tween(260)) { it } + fadeIn(tween(160)),
+                    exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(140))
+                ) {
+                    lastEditor.value?.let { current ->
+                        AddRecordScreen(
+                            categories = state.categories,
+                            records = state.records,
+                            initial = current.record,
+                            initialDate = current.date,
+                            onClose = { editor = null },
+                            onSave = { type, amount, categoryId, note, date ->
+                                viewModel.addRecord(type, amount, categoryId, note, date)
+                            },
+                            onUpdate = viewModel::updateRecord,
+                            onDelete = { viewModel.deleteRecord(it.id) },
+                            onAddCategory = viewModel::addCategory
+                        )
+                    }
                 }
 
                 quickEdit?.let { record ->
@@ -611,11 +654,16 @@ private fun BottomBar(
                 } else {
                     val (tabRoute, label, icon) = tab
                     val selected = route == tabRoute
+                    // 整格点击会画出矩形水波纹，这里只保留选中态的胶囊底
+                    val tabInteraction = remember { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable { onTab(tabRoute) },
+                            .clickable(
+                                interactionSource = tabInteraction,
+                                indication = null
+                            ) { onTab(tabRoute) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -662,7 +710,7 @@ private fun SelectionBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(palette.cardRadius),
         color = Color.White,
         shadowElevation = 12.dp
     ) {

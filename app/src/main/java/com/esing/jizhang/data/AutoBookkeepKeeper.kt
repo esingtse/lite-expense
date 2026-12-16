@@ -27,6 +27,7 @@ class AutoBookkeepKeeperWorker(
         if (!AutoBookkeepPrefs.isEnabled(context)) return Result.success()
         if (!AutoBookkeepService.hasNotificationAccess(context)) return Result.success()
 
+        AutoBookkeepKeepAliveService.start(context)
         if (!AutoBookkeepService.isConnected()) {
             AutoBookkeepService.requestRebind(context)
             // 重绑是异步的，等系统把服务连上后再补扫
@@ -86,6 +87,7 @@ class AutoBookkeepRebindReceiver : BroadcastReceiver() {
             return
         }
         if (!AutoBookkeepPrefs.isEnabled(context)) return
+        AutoBookkeepKeepAliveService.start(context)
         AutoBookkeepService.requestRebind(context)
         AutoBookkeepKeeper.schedule(context)
         AutoBookkeepKeeper.kick(context)

@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import com.esing.jizhang.data.AutoBookkeepKeeper
+import com.esing.jizhang.data.AutoBookkeepKeepAliveService
 import com.esing.jizhang.data.AutoBookkeepPrefs
 import com.esing.jizhang.data.AutoBookkeepService
 import com.esing.jizhang.data.LedgerViewModel
@@ -32,10 +33,22 @@ class MainActivity : ComponentActivity() {
         }
         if (AutoBookkeepPrefs.isEnabled(this)) {
             AutoBookkeepKeeper.schedule(this)
+            AutoBookkeepKeepAliveService.start(this)
         }
         setContent {
             JizhangApp(viewModel)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 前台每 3 秒无感同步，进后台自动暂停
+        viewModel.startForegroundSync()
+    }
+
+    override fun onStop() {
+        viewModel.stopForegroundSync()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -43,6 +56,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refresh()
         if (AutoBookkeepPrefs.isEnabled(this)) {
             AutoBookkeepKeeper.schedule(this)
+            AutoBookkeepKeepAliveService.start(this)
             rebindAutoBookkeep()
             scanActiveNotifications()
         }

@@ -9,8 +9,29 @@ import java.time.LocalDate
 class LedgerStorage(context: Context) {
     private val file = File(context.filesDir, "ledger.json")
 
-    @Synchronized
-    fun load(): LedgerState {
+    fun load(): LedgerState = synchronized(LOCK) { loadRaw() }
+
+    fun save(state: LedgerState) = synchronized(LOCK) { saveRaw(state) }
+
+    /** 原子地读改写账本；读改写期间持锁，避免覆盖同一时刻的用户改动。 */
+    fun update(transform: (LedgerState) -> LedgerState) = synchronized(LOCK) {
+        val current = loadRaw()
+        val next = transform(current)
+        if (next != current) {
+            // 只有个人账单相关的改动才刷新变更时间，家庭账本、主题不让本机显得“更新”
+            saveRaw(
+                next.copy(
+                    updatedAt = if (LedgerRevision.isPersonalChange(current, next)) {
+                        System.currentTimeMillis()
+                    } else {
+                        current.updatedAt
+                    }
+                )
+            )
+        }
+    }
+
+    private fun loadRaw(): LedgerState {
         if (!file.exists()) return LedgerState()
         return runCatching {
             val root = JSONObject(file.readText())
@@ -18,8 +39,7 @@ class LedgerStorage(context: Context) {
         }.getOrElse { LedgerState() }
     }
 
-    @Synchronized
-    fun save(state: LedgerState) {
+    private fun saveRaw(state: LedgerState) {
         runCatching {
             val temp = File(file.parentFile, "ledger.json.tmp")
             temp.writeText(state.toJson().toString())
@@ -53,7 +73,8 @@ class LedgerStorage(context: Context) {
                 note = obj.optString("note"),
                 date = date,
                 createdAt = obj.optLong("createdAt", 0L),
-                recurringKey = obj.optString("recurringKey").takeIf { it.isNotBlank() }
+                recurringKey = obj.optString("recurringKey").takeIf { it.isNotBlank() },
+                updatedAt = obj.optLong("updatedAt", obj.optLong("createdAt", 0L))
             )
         }.filter { it.amount > 0 }
 
@@ -107,14 +128,28 @@ class LedgerStorage(context: Context) {
             }
         }
 
+        val deletedRecords = mutableMapOf<String, Long>()
+        root.optJSONObject("deletedRecords")?.let { obj ->
+            obj.keys().forEach { key ->
+                val time = obj.optLong(key, 0L)
+                if (key.isNotBlank() && time > 0) deletedRecords[key] = time
+            }
+        }
+
         return LedgerState(
             records = records,
             categories = categories,
             rules = rules,
+            deletedRecords = deletedRecords,
             familyRecords = familyRecords,
             familyDeleted = familyDeleted,
-            theme = theme
-        )
+            theme = theme,
+            // 旧数据没有 updatedAt，用条目里的最新时间兜底，避免同步时被误判成更旧
+            updatedAt = root.optLong("updatedAt", 0L)
+        ).let { parsed ->
+            if (parsed.updatedAt > 0L) parsed
+            else parsed.copy(updatedAt = LedgerRevision.of(parsed))
+        }
     }
 
     /** 导出完整账本 JSON，用于本地同步快照。 */
@@ -139,9 +174,11 @@ class LedgerStorage(context: Context) {
     }
 
     private fun LedgerState.toJson(): JSONObject {
+        val revision = LedgerRevision.of(this)
         return JSONObject().apply {
             put("version", 2)
             put("theme", theme.name)
+            put("updatedAt", revision)
             put("categories", JSONArray().apply {
                 categories.forEach { category ->
                     put(JSONObject().apply {
@@ -164,6 +201,7 @@ class LedgerStorage(context: Context) {
                         put("note", record.note)
                         put("date", record.date.toString())
                         put("createdAt", record.createdAt)
+                        put("updatedAt", record.updatedAt)
                         record.recurringKey?.let { put("recurringKey", it) }
                     })
                 }
@@ -185,6 +223,9 @@ class LedgerStorage(context: Context) {
                     })
                 }
             })
+            put("deletedRecords", JSONObject().apply {
+                deletedRecords.forEach { (id, time) -> put(id, time) }
+            })
             put("familyRecords", JSONArray().apply {
                 familyRecords.forEach { record ->
                     put(JSONObject().apply {
@@ -203,5 +244,10 @@ class LedgerStorage(context: Context) {
                 familyDeleted.forEach { (id, time) -> put(id, time) }
             })
         }
+    }
+
+    companion object {
+        // 进程内所有 LedgerStorage 实例共用一把锁，同步线程和 UI 线程不会互相覆盖写
+        private val LOCK = Any()
     }
 }

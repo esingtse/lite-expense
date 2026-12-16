@@ -1,8 +1,11 @@
 package com.esing.jizhang
 
+import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.RecordedHint
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.data.isDuplicateTransaction
+import com.esing.jizhang.data.resolveAutoCategory
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,5 +29,44 @@ class AutoBookkeepDedupeTest {
     fun `金额或类型不同不算重复`() {
         assertFalse(isDuplicateTransaction(TxType.EXPENSE, 34.83, base, hints))
         assertFalse(isDuplicateTransaction(TxType.INCOME, 34.82, base, hints))
+    }
+
+    private val categories = listOf(
+        Category("expense-food", "餐饮", "🍜", TxType.EXPENSE),
+        Category("expense-shopping", "购物", "🛍️", TxType.EXPENSE),
+        Category("income-salary", "工资", "💰", TxType.INCOME)
+    )
+
+    @Test
+    fun `配置了默认分类时优先使用配置值`() {
+        assertEquals(
+            "expense-shopping",
+            resolveAutoCategory("expense-shopping", TxType.EXPENSE, "expense-food", categories)
+        )
+    }
+
+    @Test
+    fun `未配置默认分类时回退关键词识别结果`() {
+        assertEquals(
+            "expense-food",
+            resolveAutoCategory("", TxType.EXPENSE, "expense-food", categories)
+        )
+        assertEquals(
+            "expense-food",
+            resolveAutoCategory(null, TxType.EXPENSE, "expense-food", categories)
+        )
+    }
+
+    @Test
+    fun `默认分类被删除或类型不符时回退关键词识别结果`() {
+        assertEquals(
+            "expense-food",
+            resolveAutoCategory("expense-missing", TxType.EXPENSE, "expense-food", categories)
+        )
+        // 收入账单不能落到支出分类上
+        assertEquals(
+            "income-salary",
+            resolveAutoCategory("expense-food", TxType.INCOME, "income-salary", categories)
+        )
     }
 }

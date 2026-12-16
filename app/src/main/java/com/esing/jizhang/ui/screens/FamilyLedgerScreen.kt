@@ -67,6 +67,7 @@ import com.esing.jizhang.ui.components.CategoryAvatar
 import com.esing.jizhang.ui.components.ConfirmDialog
 import com.esing.jizhang.ui.components.EmptyState
 import com.esing.jizhang.ui.components.FamilyTrendChart
+import com.esing.jizhang.ui.components.HeroBackdrop
 import com.esing.jizhang.ui.components.SectionHeader
 import com.esing.jizhang.ui.components.SegmentedControl
 import com.esing.jizhang.ui.components.SheetCloseButton
@@ -172,11 +173,12 @@ fun FamilyLedgerScreen(
                     modifier = Modifier
                         .padding(horizontal = 18.dp)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(26.dp))
+                        .clip(RoundedCornerShape(palette.heroRadius))
                         .background(
                             Brush.linearGradient(listOf(palette.gradientStart, palette.gradientEnd))
                         )
                 ) {
+                    HeroBackdrop(palette.heroPattern, Modifier.matchParentSize())
                     Column(Modifier.padding(20.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(

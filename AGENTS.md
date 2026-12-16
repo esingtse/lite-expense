@@ -7,7 +7,7 @@
 - 本地优先的个人 / 家庭记账 Android App，Kotlin + Jetpack Compose。
 - 数据默认只存在手机；用户可自建同步服务，按手机号备份与恢复。
 - 目标用户是作者自己和家人，不是公开上架产品；优先稳定、可恢复、无第三方数据上传。
-- 当前版本：`1.5.4`（`versionCode 32`）。
+- 当前版本：`1.7.4`（`versionCode 52`）。
 
 ## 2. 技术栈与目录
 
@@ -32,7 +32,7 @@ data/FamilySync.kt       家庭账本跨设备合并
 util/UserIdentity.kt     手机号绑定
 util/VoiceParser.kt      语音文本解析
 ui/JizhangApp.kt         路由、全局弹层、底部导航
-ui/theme/Theme.kt        6 套主题与排版
+ui/theme/Theme.kt        主题与排版
 ui/components/           通用组件
 ui/screens/              页面
 sync-server/             Python 同步服务
@@ -53,7 +53,8 @@ sync-server/             Python 同步服务
 - `LedgerState` 是唯一状态源；新增字段必须同时处理：`Models.kt`、`LedgerStorage` 的解析与序列化、`clearAll` 的保留/清理策略。
 - 默认分类的 `id` 不可修改（如 `expense-food`），否则历史账单会失去分类。
 - 金额统一 `Double`，显示两位小数；写入前用 `roundMoney`。
-- 删除家庭账目必须写墓碑 `familyDeleted[id] = now`；家庭账本合并按 `updatedAt` 取新。
+- 删除家庭账目必须写墓碑 `familyDeleted[id] = now`；删除个人账单必须写墓碑 `deletedRecords[id] = now`，同步合并按墓碑剔除已删记录；家庭账本合并按 `updatedAt` 取新。
+- 编辑账单要更新该条的 `updatedAt`，跨设备合并时以较新的一份为准。
 - 定时规则、自定义分类属于“按设备备份”，不参与跨设备合并；不要把它们加到共享配置里。
 - 新增持久化字段要考虑旧数据：缺省值必须能回退到合理默认。
 
@@ -63,6 +64,7 @@ sync-server/             Python 同步服务
 - 本地构建 debug：`gradlew.bat :app:assembleDebug`。
 - 交付用户使用 release：`gradlew.bat :app:assembleRelease`，产物 `app/build/outputs/apk/release/app-release.apk`。
 - release 必须沿用 `keystore/jizhang-release.jks` 签名；更换签名会导致无法覆盖升级。
+- 发布应用内更新：构建 release 后运行 `powershell -ExecutionPolicy Bypass -File scripts\publish-update.ps1 -VersionCode <code> -VersionName <name> -Notes "<说明>"`，生成 `sync-server/update/version.json` 并把 APK 复制到 `dist/` 与 `sync-server/update/`；再同步到服务器。
 - 构建后至少跑一次 `gradlew.bat :app:testDebugUnitTest`。
 - 新增依赖前先确认现有依赖能否满足，避免引入图表/网络等大库。
 - APK 分发给家人时说明：同步 Token 内置在 APK 中，只建议家庭内部使用。
@@ -104,7 +106,7 @@ sync-server/             Python 同步服务
 
 - `local.properties`：SDK 路径、讯飞密钥、同步服务器地址/Token、release 签名密码
 - `keystore/`：release 签名文件，另备份在 `backups/` 和 NAS `~/jizhang-backups/keystore/`
-- `backups/`、`dist/`、`*.apk`
+- `backups/`、`dist/`、`*.apk`、`sync-server/update/`
 
 release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢失后无法覆盖升级，务必保留备份。
 
@@ -114,6 +116,7 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 
 - 首页按月展示：日期倒序，同一天按 `createdAt` 倒序；顶部显示本月支出、收入、结余和笔数。
 - 明细行：优先显示备注；备注为空才显示分类名；左侧分类 Emoji 头像；第二行显示时间（搜索/分类详情可加日期）。
+- 点击明细中的备注文字直接弹出内联编辑弹窗，原备注以灰色背景文字显示，可直接输入覆盖；点快捷标签填入；可一键清空；无操作按原备注保存；点弹窗外或键盘完成即保存，不跳转完整编辑页。
 - 支持按日期 / 金额切换排序。
 - 月份选择器为日历式，可翻年翻月；年份起点 2019。
 - 长按账单进入多选；多选下可批量删除、批量切换分类，删除需二次确认；底部操作栏显示已选数量，可取消。
@@ -185,7 +188,7 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 ### 4.10 多平台自动记账
 
 - 入口「我的 → 自动记账」，需授予通知使用权。
-- 监听支付宝、微信、美团、淘宝、抖音、快手、招商银行（`cmb.pb` 与掌上生活共用渠道）的支付通知；按商户关键词猜分类。
+- 监听支付宝、微信、美团、淘宝、抖音、快手、招商银行（`cmb.pb` 与掌上生活共用渠道）的支付通知；默认按商户关键词猜分类。「我的 → 自动记账」可按支出 / 收入分别配置默认分类，配置后自动记账一律记入该分类，分类被删除或类型不符时回退关键词识别。
 - 可选银行短信识别，只解析金额、方向、卡尾号，不保存短信全文。
 - 同一笔交易可能同时有 App 通知和银行短信，10 分钟内按来源/金额指纹跨渠道去重。
 - 每次回到 App 会扫描通知栏里仍存在的通知，补记服务被系统解绑期间漏掉的交易；已处理的通知按 key + 文本指纹记 7 天，反复扫描不会重复入账。
@@ -201,11 +204,16 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 
 - 首次打开必须填写 11 位手机号；未填写前弹窗不可关闭，不能使用 App。
 - 手机号就是设备唯一标识；同步目录为 `data/<手机号>/<年份>/ledger-*.json`。
-- 卸载重装 / 清除数据后，输入同一号码：本机为空则自动从服务器恢复最近快照；本机有数据则不覆盖。
-- 「我的 → 每日自动同步」内含手机号展示/更换、立即同步、从服务器恢复、服务器设置。
-- 每天 22:00 自动上传完整快照；每个手机号每年保留最近 7 份。
-- 同步内容：个人账单、分类、定时规则、家庭账本、主题；家庭账本额外合并，其余按设备各自备份。
-- 恢复接口 `GET /api/backup/latest`；同步接口 `POST /api/sync`；家庭账本 `POST/GET /api/family`。
+- 同步只有一个入口「立即同步」：先取服务器上该手机号的最新备份，把两边的账单按 `id` 合并（同一条取 `updatedAt` 较新的一份，删除用 `deletedRecords` 墓碑），分类、定时规则、主题取较新的一端，然后上传合并后的结果。新设备 / 空账本直接采用服务器备份。
+- 删除账单必须写墓碑 `deletedRecords[id] = now`，否则另一台设备的旧快照会把这条带回来。
+- 明细页支持下拉刷新：下拉即触发一次同步，列表显示同步后的最新内容，不弹提示。
+- 卸载重装 / 清除数据后，输入同一号码会自动同步一次，本机为空时即为拉取。
+- 「我的 → 每日自动同步」内含手机号展示/更换、立即同步、服务器设置。
+- 前台无感同步：App 在前台时每 3 秒静默合并一次（先拉取服务器最新备份，两边一致就不上传），进后台（`onStop`）立即暂停。启动心跳前先探测 `GET /health`，连不上服务器就完全不执行，避免离线反复失败。
+- 心跳与下拉刷新只在合并结果与服务器内容不同才上传，防止高频同步把服务器按年保留的 7 份快照轮转掉；手动「立即同步」和每日 22:00 的同步会强制上传一份快照。
+- 每天 22:00 自动执行一次同样的同步；新增、删除、编辑账单不需要单独触发，最多 3 秒后由心跳带上去。
+- 同步内容：个人账单、分类、定时规则、家庭账本、主题；账单按 `id` 合并、家庭账本按 `updatedAt` 合并，删除均用墓碑。
+- 备份接口 `GET /api/backup/latest`（返回 `ledgerUpdatedAt`）；同步接口 `POST /api/sync`；家庭账本 `POST/GET /api/family`。
 - 同步使用明文 HTTP，仅限家庭内网；服务端 Token 在 `.env` 的 `SYNC_TOKEN`，App 端内置同一个值。
 
 ### 4.12 语音识别
@@ -218,9 +226,20 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 
 ### 4.13 主题与设置
 
-- 6 套主题：薄荷绿、海盐蓝、暮光紫、樱花粉、落日橙、石墨黑。
+- 12 套主题：基础 6 套（薄荷绿、海盐蓝、暮光紫、樱花粉、落日橙、石墨黑）、风景 3 套（山野绿、极光青、雪岭蓝）、二次元 3 套（星野蓝、霓虹紫、晴空蓝）。除配色外各有风格：薄荷绿圆润轻盈（圆形头像、气泡纹理）、海盐蓝利落清爽（小圆角、海浪弧线）、暮光紫柔和梦幻（大圆角、光晕）、樱花粉甜软（胶囊按钮、花瓣散点）、落日橙热烈（粗字重、斜纹）、石墨黑硬朗（近直角、扁平无阴影、网格线）、山野绿自然（雾带与山脊）、极光青流动（极光光带）、雪岭蓝清冷（山峰剪影）、星野蓝梦幻（散点星空）、霓虹紫张扬（扫描线与霓虹光斑）、晴空蓝轻盈（云朵）。
+- 圆角、头像比例、字重和头图纹理统一从 `AppPalette` 的 `cardRadius`/`heroRadius`/`buttonRadius`/`avatarRatio`/`cardElevation`/`titleWeight`/`titleSpacing`/`heroPattern` 读取，新组件不要写死圆角。
 - 立即生效并持久化；主题属于设备偏好，不同步。
+- 「我的」页只放入口列表：家庭账本、外观主题、分类管理、定时记账、自动记账、语音识别、同步备份、数据管理、关于轻记账；点进子页后展示具体设置，子页顶部有返回栏，系统返回键同样回到入口页。
 - 设置页还包含：外观主题、分类管理、定时记账、自动记账、语音识别、手机号与同步、数据管理、关于。
+
+### 4.14 应用内更新
+
+- 入口「我的 → 关于轻记账 → 检查更新」。
+- 更新站点默认复用同步服务器，也可在 `local.properties` 用 `update.server` 单独指定。
+- App 请求 `GET /api/version`（静态站点为 `version.json`），按 `versionCode` 判断是否有新版本；清单字段：`versionCode`、`versionName`、`apk`、`size`、`sha256`、`notes`。
+- 下载到 `cacheDir/update/`，校验大小与 SHA-256 后通过 FileProvider 调起系统安装器；Android 8+ 首次安装需授权 `REQUEST_INSTALL_PACKAGES`，未授权时引导到「安装未知应用」设置页，返回后自动继续安装。
+- 安装包由 `sync-server` 的 `GET /api/apk` 下发；服务端从 `UPDATE_DIR`（Docker 挂载 `/update`）读取 `version.json` 与 APK。
+- 发版时先递增 `versionCode`/`versionName`，再运行 `scripts/publish-update.ps1` 生成清单。
 
 ## 5. UI 设计规范
 
@@ -242,8 +261,8 @@ release 包使用 `keystore/jizhang-release.jks` 签名。keystore 和密码丢�
 ### 5.3 间距与形状
 
 - 页面左右边距 18dp；卡片之间 13dp；卡片内部默认 18dp，列表型卡片可用 `vertical=16dp`。
-- 卡片圆角 22dp、白底、阴影 1dp。
-- 按钮/输入框圆角 14-18dp；分类头像圆角为尺寸的 38%。
+- 卡片圆角取 `palette.cardRadius`（默认 22dp，石墨黑 12dp、暮光紫与樱花粉 26dp），白底、阴影取 `palette.cardElevation`。
+- 按钮/输入框圆角 14-18dp；分类头像圆角为尺寸的 `palette.avatarRatio`（各主题 24%-50%）。
 - 底部导航固定，内容区底部预留 118dp，避免被悬浮 `+` 和导航遮挡。
 - 图标使用 Material Icons，尺寸 18-24dp；分类 Emoji 用系统字体。
 
@@ -306,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File C:\Users\Esing\dev\adb-connect-phone.ps
 
 - 改数据模型：是否处理旧 JSON、快照恢复、`clearAll`？
 - 改同步：是否保持“家庭账本合并、其余按设备备份”的边界？
-- 改 UI：是否使用主题色、18dp 边距、22dp 卡片圆角、统一标题位置？
+- 改 UI：是否使用主题色、18dp 边距、`cardRadius` 卡片圆角、统一标题位置？
 - 改金额/日期：是否有单元测试？显示是否两位小数？
-- 发版：`versionCode`/`versionName`、README、下载页是否同步？
+- 发版：`versionCode`/`versionName`、README、下载页、`sync-server/update/version.json` 是否同步？
 - 测试后：是否清理手机上的截图/XML/临时文件？

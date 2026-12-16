@@ -1,6 +1,5 @@
 package com.esing.jizhang.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,11 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,11 +56,15 @@ import androidx.compose.ui.unit.sp
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.LedgerRecord
 import com.esing.jizhang.data.LedgerState
+import com.esing.jizhang.data.NoteTagPrefs
 import com.esing.jizhang.data.RecordSort
+import com.esing.jizhang.data.SyncStatus
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.ui.components.DayHeader
 import com.esing.jizhang.ui.components.EmptyState
+import com.esing.jizhang.ui.components.HeroBackdrop
 import com.esing.jizhang.ui.components.MonthPickerDialog
+import com.esing.jizhang.ui.components.NoteEditorDialog
 import com.esing.jizhang.ui.components.RecordRow
 import com.esing.jizhang.ui.components.SoftCard
 import com.esing.jizhang.ui.components.SwipeToDeleteRow
@@ -68,6 +74,7 @@ import com.esing.jizhang.util.formatAmount
 import com.esing.jizhang.util.monthTitle
 import java.time.YearMonth
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: LedgerState,
@@ -79,12 +86,15 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onEdit: (LedgerRecord) -> Unit,
     onDeleteRecord: (LedgerRecord) -> Unit,
+    onUpdateRecord: (LedgerRecord) -> Unit = {},
     onToggleSelect: (String) -> Unit,
     selectedIds: Set<String> = emptySet(),
     onAmountClick: (LedgerRecord) -> Unit,
     showBackToMonthly: Boolean = false,
     onBackToMonthly: () -> Unit = {},
-    onStatusBarWhiteChange: (Boolean) -> Unit = {}
+    onStatusBarWhiteChange: (Boolean) -> Unit = {},
+    syncStatus: SyncStatus = SyncStatus(),
+    onSyncNow: () -> Unit = {}
 ) {
     val palette = AppTheme.colors
     val currentMonth = YearMonth.now()
@@ -115,8 +125,22 @@ fun HomeScreen(
     }
     var showMonthPicker by remember { mutableStateOf(false) }
     var openRecordKey by remember { mutableStateOf<Any?>(null) }
+    var noteEditing by remember { mutableStateOf<LedgerRecord?>(null) }
+    var pullRefreshing by remember { mutableStateOf(false) }
+    // 同步结束后收起下拉指示器
+    LaunchedEffect(syncStatus.syncing, syncStatus.lastSyncAt) {
+        if (pullRefreshing && !syncStatus.syncing) pullRefreshing = false
+    }
 
     Box(Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = pullRefreshing,
+            onRefresh = {
+                pullRefreshing = true
+                onSyncNow()
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -229,6 +253,10 @@ fun HomeScreen(
                                             openRecordKey = null
                                             onToggleSelect(record.id)
                                         },
+                                        onNoteClick = {
+                                            openRecordKey = null
+                                            if (selectedIds.isEmpty()) noteEditing = record
+                                        },
                                         onDelete = {
                                             openRecordKey = null
                                             onDeleteRecord(record)
@@ -278,6 +306,10 @@ fun HomeScreen(
                                             openRecordKey = null
                                             onToggleSelect(record.id)
                                         },
+                                        onNoteClick = {
+                                            openRecordKey = null
+                                            if (selectedIds.isEmpty()) noteEditing = record
+                                        },
                                         onDelete = {
                                             openRecordKey = null
                                             onDeleteRecord(record)
@@ -305,6 +337,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
 
     if (showMonthPicker) {
@@ -312,6 +345,37 @@ fun HomeScreen(
             selected = month,
             onDismiss = { showMonthPicker = false },
             onSelect = { onMonthChange(it) }
+        )
+    }
+
+    noteEditing?.let { record ->
+        val context = LocalContext.current
+        val suggestions = remember(record.categoryId, state.records) {
+            val hidden = NoteTagPrefs.hidden(context, record.categoryId)
+            state.records.asSequence()
+                .filter { it.categoryId == record.categoryId && it.note.isNotBlank() }
+                .map { it.note.trim() }
+                .filter { it !in hidden }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, Int>> { it.value }
+                        .thenByDescending { it.key }
+                )
+                .take(10)
+                .map { it.key }
+                .toList()
+        }
+        NoteEditorDialog(
+            initialNote = record.note,
+            placeholder = categories[record.categoryId]?.name ?: "备注",
+            suggestions = suggestions,
+            onSave = { newNote ->
+                val trimmed = newNote.trim()
+                if (trimmed != record.note) onUpdateRecord(record.copy(note = trimmed))
+            },
+            onDismiss = { noteEditing = null }
         )
     }
 }
@@ -357,6 +421,7 @@ private fun HomeRecordRow(
     onClick: () -> Unit,
     onAmountClick: () -> Unit,
     onLongClick: () -> Unit,
+    onNoteClick: (() -> Unit)? = null,
     onDelete: () -> Unit,
     selectionMode: Boolean = false,
     selected: Boolean = false,
@@ -386,6 +451,7 @@ private fun HomeRecordRow(
             onClick = onClick,
             onAmountClick = onAmountClick,
             onLongClick = onLongClick,
+            onNoteClick = onNoteClick,
             showDate = showDate,
             selected = selected
         )
@@ -406,7 +472,7 @@ private fun HomeHeader(
     onBackToMonthly: () -> Unit
 ) {
     val palette = AppTheme.colors
-    val shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
+    val shape = RoundedCornerShape(bottomStart = palette.heroRadius, bottomEnd = palette.heroRadius)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -421,18 +487,7 @@ private fun HomeHeader(
                 )
             )
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.07f),
-                radius = 150.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(size.width + 20.dp.toPx(), 20.dp.toPx())
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.05f),
-                radius = 90.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height + 40.dp.toPx())
-            )
-        }
+        HeroBackdrop(palette.heroPattern, Modifier.matchParentSize())
 
         Column(
             modifier = Modifier

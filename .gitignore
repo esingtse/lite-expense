@@ -16,6 +16,7 @@
 /web-prototype/node_modules/
 /web-prototype/dist/
 /sync-server/data/
+/sync-server/update/
 **/.env
 *.apk
 *.jks

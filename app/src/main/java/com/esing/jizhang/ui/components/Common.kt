@@ -1,11 +1,14 @@
 package com.esing.jizhang.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +17,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -39,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,11 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -72,11 +89,12 @@ fun SoftCard(
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = AppTheme.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = AppTheme.colors.card,
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(palette.cardRadius),
+        color = palette.card,
+        shadowElevation = palette.cardElevation
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
@@ -198,7 +216,7 @@ fun CategoryAvatar(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.38f))
+            .clip(RoundedCornerShape(size * AppTheme.colors.avatarRatio))
             .background(if (selected) AppTheme.colors.brand else background),
         contentAlignment = Alignment.Center
     ) {
@@ -274,7 +292,7 @@ fun EmptyState(
             Spacer(Modifier.height(18.dp))
             Button(
                 onClick = onAction,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(AppTheme.colors.buttonRadius),
                 colors = ButtonDefaults.buttonColors(containerColor = AppTheme.colors.brand)
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -449,6 +467,7 @@ fun RecordRow(
     onClick: () -> Unit,
     onAmountClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onNoteClick: (() -> Unit)? = null,
     showDate: Boolean = false,
     highlight: String = "",
     selected: Boolean = false
@@ -481,7 +500,15 @@ fun RecordRow(
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.ink,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (onNoteClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onNoteClick)
+                        .padding(vertical = 2.dp)
+                } else {
+                    Modifier
+                }
             )
             Spacer(Modifier.height(3.dp))
             Text(
@@ -612,5 +639,153 @@ fun SheetCloseButton(onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Filled.Close, contentDescription = "关闭", tint = AppTheme.colors.ink, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+fun NoteEditorDialog(
+    initialNote: String,
+    placeholder: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+    suggestions: List<String> = emptyList()
+) {
+    var text by remember(initialNote) { mutableStateOf("") }
+    // 用户主动清空原备注时才真正保存空值，否则无操作按原备注保存
+    var clearedOriginal by remember(initialNote) { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val backgroundNote = initialNote.ifBlank { placeholder }
+
+    fun submit() {
+        val result = when {
+            text.isNotEmpty() -> text
+            clearedOriginal -> ""
+            else -> initialNote
+        }
+        onSave(result)
+        onDismiss()
+    }
+
+    BackHandler(onBack = { submit() })
+    // 用页面内浮层而不是 Dialog 窗口，才能复用主窗口准确的 IME inset，贴紧键盘上方
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.32f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { submit() }
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    LaunchedEffect(Unit) {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    }
+                    Text(
+                        "修改备注",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AppTheme.colors.ink
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 60) text = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                if (clearedOriginal) placeholder else backgroundNote,
+                                color = AppTheme.colors.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        trailingIcon = when {
+                            text.isNotEmpty() -> {
+                                {
+                                    IconButton(onClick = { text = "" }) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "清空输入",
+                                            tint = AppTheme.colors.muted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            !clearedOriginal && initialNote.isNotBlank() -> {
+                                {
+                                    IconButton(onClick = { clearedOriginal = true }) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "清空原备注",
+                                            tint = AppTheme.colors.muted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            else -> null
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (suggestions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            suggestions.forEach { tag ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AppTheme.colors.brandSoft)
+                                        .clickable {
+                                            text = tag
+                                            clearedOriginal = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        tag,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = AppTheme.colors.brandDeep,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text(
+                        "点击输入框外任意位置保存",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppTheme.colors.muted
+                    )
+                }
+            }
     }
 }

@@ -5,6 +5,7 @@ COPY server.py /app/server.py
 
 ENV PORT=8787 \
     DATA_DIR=/data \
+    UPDATE_DIR=/update \
     KEEP_FILES=7
 
 EXPOSE 8787
