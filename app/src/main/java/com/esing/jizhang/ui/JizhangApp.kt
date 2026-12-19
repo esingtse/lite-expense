@@ -137,6 +137,10 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     val month = remember(monthKey) { YearMonth.parse(monthKey) }
     var homeSortKey by rememberSaveable { mutableStateOf(RecordSort.DATE.name) }
     val homeSort = remember(homeSortKey) { RecordSort.valueOf(homeSortKey) }
+    // 图表页的收支页签与月/年切换提升到路由层，从分类明细返回时保持原位置
+    var chartPage by rememberSaveable { mutableStateOf(0) }
+    var chartScopeKey by rememberSaveable { mutableStateOf(ChartScope.MONTH.name) }
+    val chartScope = remember(chartScopeKey) { ChartScope.valueOf(chartScopeKey) }
     var route by remember { mutableStateOf<Route>(Route.Home) }
     var editor by remember { mutableStateOf<EditorState?>(null) }
     var quickEdit by remember { mutableStateOf<LedgerRecord?>(null) }
@@ -269,8 +273,12 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             state = state,
                             month = month,
                             onMonthChange = { monthKey = it.toString() },
-                            onOpenCategory = { categoryId, chartScope ->
-                                route = Route.CategoryDetail(categoryId, chartScope, month)
+                            chartPage = chartPage,
+                            onChartPageChange = { chartPage = it },
+                            scope = chartScope,
+                            onScopeChange = { chartScopeKey = it.name },
+                            onOpenCategory = { categoryId, scope ->
+                                route = Route.CategoryDetail(categoryId, scope, month)
                             }
                         )
                         Route.Monthly -> MonthlyScreen(

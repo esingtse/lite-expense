@@ -65,12 +65,21 @@ fun ChartsScreen(
     state: LedgerState,
     month: YearMonth,
     onMonthChange: (YearMonth) -> Unit,
+    chartPage: Int,
+    onChartPageChange: (Int) -> Unit,
+    scope: ChartScope,
+    onScopeChange: (ChartScope) -> Unit,
     onOpenCategory: (categoryId: String, scope: ChartScope) -> Unit
 ) {
     val palette = AppTheme.colors
-    var scope by remember { mutableStateOf(ChartScope.MONTH) }
     val today = remember { YearMonth.now() }
-    val pagerState = rememberPagerState(pageCount = { 2 })
+    val pagerState = rememberPagerState(
+        initialPage = chartPage.coerceIn(0, 1),
+        pageCount = { 2 }
+    )
+    LaunchedEffect(pagerState.currentPage) {
+        onChartPageChange(pagerState.currentPage)
+    }
     val coroutineScope = rememberCoroutineScope()
     var activeTrendMonth by remember { mutableStateOf<Int?>(null) }
     var showMonthPicker by remember { mutableStateOf(false) }
@@ -111,7 +120,7 @@ fun ChartsScreen(
             SegmentedControl(
                 options = listOf(ChartScope.MONTH, ChartScope.YEAR),
                 selected = scope,
-                onSelect = { scope = it },
+                onSelect = onScopeChange,
                 label = { if (it == ChartScope.MONTH) "月度" else "年度" }
             )
 
