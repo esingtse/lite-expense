@@ -1,9 +1,11 @@
 package com.esing.jizhang
 
+import com.esing.jizhang.data.AutoKeywordRule
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.RecordedHint
 import com.esing.jizhang.data.TxType
 import com.esing.jizhang.data.isDuplicateTransaction
+import com.esing.jizhang.data.matchKeywordRule
 import com.esing.jizhang.data.resolveAutoCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,5 +70,37 @@ class AutoBookkeepDedupeTest {
             "income-salary",
             resolveAutoCategory("expense-food", TxType.INCOME, "income-salary", categories)
         )
+    }
+
+    @Test
+    fun `支付宝通知命中关键词时返回对应规则`() {
+        val rules = listOf(
+            AutoKeywordRule("kw-1", "麦当劳", "expense-food", "午饭"),
+            AutoKeywordRule("kw-2", "工资", "income-salary", "")
+        )
+        val matched = matchKeywordRule("支付宝 付款成功 向麦当劳付款 35.00元", rules, categories)
+        assertEquals("kw-1", matched?.id)
+        assertEquals("午饭", matched?.note)
+    }
+
+    @Test
+    fun `关键词匹配不区分大小写且按保存顺序取第一条`() {
+        val rules = listOf(
+            AutoKeywordRule("kw-1", "KFC", "expense-shopping", "A"),
+            AutoKeywordRule("kw-2", "kfc", "expense-food", "B")
+        )
+        val matched = matchKeywordRule("alipay kfc 支付成功 ¥20", rules, categories)
+        assertEquals("kw-1", matched?.id)
+    }
+
+    @Test
+    fun `未命中关键词或分类已删除时返回 null`() {
+        val rules = listOf(
+            AutoKeywordRule("kw-1", "星巴克", "expense-food", "咖啡"),
+            AutoKeywordRule("kw-2", "麦当劳", "expense-deleted", "午饭")
+        )
+        assertEquals(null, matchKeywordRule("支付宝 向超市付款 12元", rules, categories))
+        assertEquals(null, matchKeywordRule("支付宝 向麦当劳付款 20元", rules, categories))
+        assertEquals(null, matchKeywordRule("", listOf(AutoKeywordRule("kw-3", "麦当劳", "expense-food", "")), categories))
     }
 }

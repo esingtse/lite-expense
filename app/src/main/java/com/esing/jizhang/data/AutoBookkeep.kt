@@ -51,6 +51,14 @@ enum class AutoChannel(
     }
 }
 
+/** 用户自定义的支付宝通知关键词规则，命中后按指定分类和备注入账。 */
+data class AutoKeywordRule(
+    val id: String,
+    val keyword: String,
+    val categoryId: String,
+    val note: String
+)
+
 /** 从支付通知或银行短信中解析出的一笔收支。 */
 data class ParsedPayment(
     val type: TxType,
@@ -278,6 +286,7 @@ object AutoBookkeepPrefs {
     private const val KEY_SEEN = "seen_notifications"
     private const val KEY_CHANNEL_PREFIX = "channel_"
     private const val KEY_DEFAULT_CATEGORY_PREFIX = "default_category_"
+    private const val KEY_KEYWORD_RULES = "keyword_rules"
     private const val DEDUPE_WINDOW_MS = AUTO_DEDUPE_WINDOW_MS
     private const val SEEN_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
@@ -309,6 +318,43 @@ object AutoBookkeepPrefs {
             editor.putString(KEY_DEFAULT_CATEGORY_PREFIX + type.name, categoryId)
         }
         editor.apply()
+    }
+
+    /** 读取用户自定义的支付宝关键词规则，按保存顺序返回。 */
+    fun keywordRules(context: Context): List<AutoKeywordRule> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_KEYWORD_RULES, "[]").orEmpty()
+        return runCatching {
+            val array = JSONArray(raw)
+            val result = mutableListOf<AutoKeywordRule>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val keyword = obj.optString("keyword").trim()
+                val categoryId = obj.optString("categoryId")
+                if (keyword.isBlank() || categoryId.isBlank()) continue
+                result += AutoKeywordRule(
+                    id = obj.optString("id").ifBlank { "kw-" + i },
+                    keyword = keyword,
+                    categoryId = categoryId,
+                    note = obj.optString("note")
+                )
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    fun setKeywordRules(context: Context, rules: List<AutoKeywordRule>) {
+        val array = JSONArray()
+        rules.forEach { rule ->
+            array.put(JSONObject().apply {
+                put("id", rule.id)
+                put("keyword", rule.keyword)
+                put("categoryId", rule.categoryId)
+                put("note", rule.note)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_KEYWORD_RULES, array.toString()).apply()
     }
 
     fun resetDedupe(context: Context) {
@@ -465,6 +511,21 @@ internal fun resolveAutoCategory(
     return configured?.id ?: fallbackId
 }
 
+/** 按保存顺序取第一条命中通知原文的关键词规则；分类已删除或关键词为空时跳过。 */
+internal fun matchKeywordRule(
+    text: String,
+    rules: List<AutoKeywordRule>,
+    categories: List<Category>
+): AutoKeywordRule? {
+    if (text.isBlank()) return null
+    val lower = text.lowercase()
+    return rules.firstOrNull { rule ->
+        rule.keyword.isNotBlank() &&
+            lower.contains(rule.keyword.lowercase()) &&
+            categories.any { it.id == rule.categoryId }
+    }
+}
+
 private fun dedupeKeys(payment: ParsedPayment): List<String> {
     val note = payment.note.lowercase().replace(Regex("\\s+"), "").take(20)
     return listOf(
@@ -476,28 +537,49 @@ private fun dedupeKeys(payment: ParsedPayment): List<String> {
 private fun queuePayment(
     context: Context,
     payment: ParsedPayment,
-    timestamp: Long = System.currentTimeMillis()
-): Boolean {
-    if (AutoBookkeepPrefs.shouldSkip(context, dedupeKeys(payment))) return false
-    val note = if (payment.channel == AutoChannel.BANK_SMS) {
-        payment.note
+    timestamp: Long = System.currentTimeMillis(),
+    rawText: String? = null
+): ParsedPayment? {
+    val ledger = LedgerStorage(context).load()
+    // 关键词规则只用于支付宝通知，命中后覆盖默认分类和解析出的备注
+    val keywordRule = if (payment.channel == AutoChannel.ALIPAY) {
+        matchKeywordRule(
+            rawText.orEmpty(),
+            AutoBookkeepPrefs.keywordRules(context),
+            ledger.categories
+        )
     } else {
-        "${payment.channel.shortLabel} · ${payment.note}".take(40)
+        null
+    }
+    val effective = if (keywordRule != null) {
+        val category = ledger.categories.first { it.id == keywordRule.categoryId }
+        payment.copy(
+            type = category.type,
+            categoryId = category.id,
+            note = keywordRule.note.ifBlank { payment.note }
+        )
+    } else {
+        payment
+    }
+    if (AutoBookkeepPrefs.shouldSkip(context, dedupeKeys(effective))) return null
+    val note = when {
+        effective.channel == AutoChannel.BANK_SMS -> effective.note
+        keywordRule != null && keywordRule.note.isNotBlank() -> keywordRule.note.take(40)
+        else -> "${effective.channel.shortLabel} · ${effective.note}".take(40)
     }
     val date = Instant.ofEpochMilli(timestamp)
         .atZone(ZoneId.systemDefault())
         .toLocalDate()
-    val ledger = LedgerStorage(context).load()
-    val categoryId = resolveAutoCategory(
-        AutoBookkeepPrefs.defaultCategory(context, payment.type),
-        payment.type,
-        payment.categoryId,
+    val categoryId = keywordRule?.categoryId ?: resolveAutoCategory(
+        AutoBookkeepPrefs.defaultCategory(context, effective.type),
+        effective.type,
+        effective.categoryId,
         ledger.categories
     )
     val record = LedgerRecord(
         id = "auto-" + UUID.randomUUID().toString().take(12),
-        type = payment.type,
-        amount = payment.amount,
+        type = effective.type,
+        amount = effective.amount,
         categoryId = categoryId,
         note = note,
         date = date,
@@ -507,9 +589,9 @@ private fun queuePayment(
     AutoBookkeepBus.notifyChanged()
     val categoryName = ledger.categories
         .firstOrNull { it.id == categoryId }?.name ?: "未分类"
-    AutoBookkeepNotifier.show(context, payment, categoryName)
-    Log.d("AutoBookkeep", "queued ${payment.channel.name} ${payment.type.name} ${payment.amount}")
-    return true
+    AutoBookkeepNotifier.show(context, effective, categoryName)
+    Log.d("AutoBookkeep", "queued ${effective.channel.name} ${effective.type.name} ${effective.amount}")
+    return effective
 }
 
 /** 补扫通知栏时用于判断「是否已经记过这一笔」的线索。 */
@@ -568,18 +650,19 @@ class AutoBookkeepService : NotificationListenerService() {
                 Log.d("AutoBookkeep", "already recorded nearby ${payment.type} ${payment.amount}")
                 return false
             }
-            if (queuePayment(context, payment, timestamp)) {
-                recordedHints += RecordedHint(payment.type, payment.amount, timestamp)
+            val recorded = queuePayment(context, payment, timestamp, raw)
+            if (recorded != null) {
+                recordedHints += RecordedHint(recorded.type, recorded.amount, timestamp)
                 return true
             }
             return false
         }
-        val queued = queuePayment(context, payment, timestamp)
+        val recorded = queuePayment(context, payment, timestamp, raw)
         Log.d(
             "AutoBookkeep",
-            "queue ${payment.channel.name} ${payment.type} ${payment.amount} -> $queued"
+            "queue ${payment.channel.name} ${payment.type} ${payment.amount} -> ${recorded != null}"
         )
-        return queued
+        return recorded != null
     }
 
     companion object {
