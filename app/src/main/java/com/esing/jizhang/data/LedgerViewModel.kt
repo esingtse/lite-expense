@@ -39,6 +39,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _autoEnabled = MutableStateFlow(AutoBookkeepPrefs.isEnabled(application))
     private val _autoChannels = MutableStateFlow(AutoBookkeepPrefs.enabledChannels(application))
     private val _autoDefaults = MutableStateFlow(AutoBookkeepPrefs.defaultCategories(application))
+    private val _autoKeywordRules = MutableStateFlow(AutoBookkeepPrefs.keywordRules(application))
     private val _phone = MutableStateFlow(UserIdentity.get(application))
     private val syncMutex = Mutex()
     /** 前台心跳任务，App 进入后台时取消。 */
@@ -51,6 +52,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     val autoEnabled: StateFlow<Boolean> = _autoEnabled.asStateFlow()
     val autoChannels: StateFlow<Set<AutoChannel>> = _autoChannels.asStateFlow()
     val autoDefaultCategories: StateFlow<Map<TxType, String>> = _autoDefaults.asStateFlow()
+    val autoKeywordRules: StateFlow<List<AutoKeywordRule>> = _autoKeywordRules.asStateFlow()
     val phone: StateFlow<String?> = _phone.asStateFlow()
 
     init {
@@ -427,6 +429,44 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    /** 保存支付宝关键词规则；id 为 null 时新增，否则更新已有规则。 */
+    fun saveAutoKeywordRule(id: String?, keyword: String, categoryId: String, note: String) {
+        val trimmedKeyword = keyword.trim()
+        if (trimmedKeyword.isBlank()) {
+            _messages.tryEmit("关键词不能为空")
+            return
+        }
+        val category = _state.value.categories.firstOrNull { it.id == categoryId }
+        if (category == null) {
+            _messages.tryEmit("请选择分类")
+            return
+        }
+        val current = AutoBookkeepPrefs.keywordRules(getApplication())
+        val rule = AutoKeywordRule(
+            id = id ?: ("kw-" + UUID.randomUUID().toString().take(8)),
+            keyword = trimmedKeyword.take(30),
+            categoryId = categoryId,
+            note = note.trim().take(30)
+        )
+        val updated = if (current.any { it.id == rule.id }) {
+            current.map { if (it.id == rule.id) rule else it }
+        } else {
+            current + rule
+        }
+        AutoBookkeepPrefs.setKeywordRules(getApplication(), updated)
+        _autoKeywordRules.value = updated
+        _messages.tryEmit("已保存关键词「${rule.keyword}」的记账规则")
+    }
+
+    fun deleteAutoKeywordRule(id: String) {
+        val current = AutoBookkeepPrefs.keywordRules(getApplication())
+        val rule = current.firstOrNull { it.id == id } ?: return
+        val updated = current.filterNot { it.id == id }
+        AutoBookkeepPrefs.setKeywordRules(getApplication(), updated)
+        _autoKeywordRules.value = updated
+        _messages.tryEmit("已删除关键词「${rule.keyword}」")
+    }
+
     fun testAutoNotify() {
         val context = getApplication<Application>()
         val payment = ParsedPayment(
@@ -523,6 +563,13 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         if (cleared.isNotEmpty()) {
             cleared.forEach { AutoBookkeepPrefs.setDefaultCategory(getApplication(), it, "") }
             _autoDefaults.value = AutoBookkeepPrefs.defaultCategories(getApplication())
+        }
+        // 指向已删除分类的关键词规则一并清理，避免展示无效配置
+        val rules = AutoBookkeepPrefs.keywordRules(getApplication())
+        if (rules.any { it.categoryId == categoryId }) {
+            val kept = rules.filterNot { it.categoryId == categoryId }
+            AutoBookkeepPrefs.setKeywordRules(getApplication(), kept)
+            _autoKeywordRules.value = kept
         }
     }
 

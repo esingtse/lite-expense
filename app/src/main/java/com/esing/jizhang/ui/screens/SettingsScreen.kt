@@ -100,6 +100,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.esing.jizhang.data.AutoChannel
 import com.esing.jizhang.data.AutoBookkeepService
+import com.esing.jizhang.data.AutoKeywordRule
 import com.esing.jizhang.data.ApkInstaller
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.CsvCodec
@@ -144,6 +145,7 @@ fun SettingsScreen(
     autoEnabled: Boolean,
     autoChannels: Set<AutoChannel>,
     autoDefaultCategories: Map<TxType, String>,
+    autoKeywordRules: List<AutoKeywordRule>,
     onThemeChange: (ThemeKey) -> Unit,
     onAddCategory: (name: String, emoji: String, type: TxType) -> Category?,
     onDeleteCategory: (categoryId: String) -> Unit,
@@ -164,6 +166,8 @@ fun SettingsScreen(
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
     onAutoDefaultCategoryChange: (TxType, String) -> Unit,
+    onSaveAutoKeywordRule: (String?, String, String, String) -> Unit,
+    onDeleteAutoKeywordRule: (String) -> Unit,
     onTestAutoNotify: () -> Unit,
     onResetAutoDedupe: () -> Unit,
     onMessage: (String) -> Unit
@@ -188,6 +192,8 @@ fun SettingsScreen(
     var showPhoneDialog by remember { mutableStateOf(false) }
     var showBackgroundHelp by remember { mutableStateOf(false) }
     var defaultCategoryTarget by remember { mutableStateOf<TxType?>(null) }
+    var showKeywordRuleDialog by remember { mutableStateOf(false) }
+    var editingKeywordRule by remember { mutableStateOf<AutoKeywordRule?>(null) }
     var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.get(context)) }
     val updateScope = rememberCoroutineScope()
     var updateChecking by remember { mutableStateOf(false) }
@@ -605,6 +611,58 @@ fun SettingsScreen(
                                 type = type,
                                 category = category,
                                 onClick = { defaultCategoryTarget = type }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "关键词记账",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "支付宝通知包含关键词时，按设定的分类和备注入账，优先于默认分类",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted
+                            )
+                        }
+                        TextButton(onClick = {
+                            editingKeywordRule = null
+                            showKeywordRuleDialog = true
+                        }) {
+                            Text(
+                                "添加",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.brand
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    if (autoKeywordRules.isEmpty()) {
+                        Text(
+                            "还没有关键词规则，例如「麦当劳」记入餐饮",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    } else {
+                        autoKeywordRules.forEach { rule ->
+                            KeywordRuleRow(
+                                rule = rule,
+                                category = state.categories.firstOrNull { it.id == rule.categoryId },
+                                onClick = {
+                                    editingKeywordRule = rule
+                                    showKeywordRuleDialog = true
+                                },
+                                onDelete = { onDeleteAutoKeywordRule(rule.id) }
                             )
                         }
                     }
@@ -1033,6 +1091,20 @@ fun SettingsScreen(
             },
             containerColor = Color.White
         )
+    }
+
+    if (showKeywordRuleDialog) {
+        key(editingKeywordRule?.id) {
+            KeywordRuleDialog(
+                initial = editingKeywordRule,
+                categories = state.categories,
+                onDismiss = { showKeywordRuleDialog = false },
+                onConfirm = { keyword, categoryId, note ->
+                    onSaveAutoKeywordRule(editingKeywordRule?.id, keyword, categoryId, note)
+                    showKeywordRuleDialog = false
+                }
+            )
+        }
     }
 
     pendingDeleteCategory?.let { category ->
@@ -1667,6 +1739,171 @@ private fun AutoDefaultCategoryChip(
             )
         }
     }
+}
+
+@Composable
+private fun KeywordRuleRow(
+    rule: AutoKeywordRule,
+    category: Category?,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(34.dp * palette.avatarRatio))
+                .background(palette.brandSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(category?.emoji ?: "🧾", fontSize = 16.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "「${rule.keyword}」",
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                buildString {
+                    append("→ ${category?.name ?: "分类已删除"}")
+                    if (rule.note.isNotBlank()) append(" · 备注「${rule.note}」")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+            Icon(
+                Icons.Filled.DeleteOutline,
+                contentDescription = "删除关键词规则",
+                tint = palette.muted.copy(alpha = 0.7f),
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeywordRuleDialog(
+    initial: AutoKeywordRule?,
+    categories: List<Category>,
+    onDismiss: () -> Unit,
+    onConfirm: (keyword: String, categoryId: String, note: String) -> Unit
+) {
+    val palette = AppTheme.colors
+    var keyword by remember { mutableStateOf(initial?.keyword.orEmpty()) }
+    val initialCategory = categories.firstOrNull { it.id == initial?.categoryId }
+    var type by remember { mutableStateOf(initialCategory?.type ?: TxType.EXPENSE) }
+    var categoryId by remember { mutableStateOf(initialCategory?.id.orEmpty()) }
+    var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+    val canSave = keyword.isNotBlank() && categoryId.isNotBlank()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "添加关键词规则" else "编辑关键词规则") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = { keyword = it.take(30) },
+                    label = { Text("关键词") },
+                    placeholder = { Text("如：麦当劳") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "收支类型",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+                Spacer(Modifier.height(6.dp))
+                SegmentedControl(
+                    options = listOf(TxType.EXPENSE, TxType.INCOME),
+                    selected = type,
+                    onSelect = {
+                        type = it
+                        categoryId = ""
+                    },
+                    label = { it.label },
+                    selectedColor = { if (it == TxType.EXPENSE) palette.expense else palette.income }
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "分类",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    categories.filter { it.type == type }.forEach { category ->
+                        val selected = category.id == categoryId
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) palette.brandSoft else Color(0xFFF4F6F9),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { categoryId = category.id }
+                        ) {
+                            Text(
+                                "${category.emoji} ${category.name}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) palette.brandDeep else palette.ink,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(30) },
+                    label = { Text("备注") },
+                    placeholder = { Text("不填则沿用通知内容") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSave,
+                onClick = { onConfirm(keyword, categoryId, note) }
+            ) {
+                Text("保存", color = if (canSave) palette.brand else palette.muted)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = palette.muted)
+            }
+        },
+        containerColor = Color.White
+    )
 }
 
 @Composable
