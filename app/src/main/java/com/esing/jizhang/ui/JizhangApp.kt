@@ -131,6 +131,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
     val autoChannels by viewModel.autoChannels.collectAsStateWithLifecycle()
     val autoDefaultCategories by viewModel.autoDefaultCategories.collectAsStateWithLifecycle()
     val autoKeywordRules by viewModel.autoKeywordRules.collectAsStateWithLifecycle()
+    val autoKeywordChannels by viewModel.autoKeywordChannels.collectAsStateWithLifecycle()
     val phone by viewModel.phone.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -301,6 +302,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             autoChannels = autoChannels,
                             autoDefaultCategories = autoDefaultCategories,
                             autoKeywordRules = autoKeywordRules,
+                            autoKeywordChannels = autoKeywordChannels,
                             onThemeChange = viewModel::setTheme,
                             onAddCategory = viewModel::addCategory,
                             onDeleteCategory = viewModel::deleteCategory,
@@ -321,6 +323,7 @@ fun JizhangApp(viewModel: LedgerViewModel) {
                             onAutoBookkeepChange = viewModel::setAutoBookkeep,
                             onAutoChannelChange = viewModel::setAutoChannel,
                             onAutoDefaultCategoryChange = viewModel::setAutoDefaultCategory,
+                            onAutoKeywordChannelChange = viewModel::setAutoKeywordChannel,
                             onSaveAutoKeywordRule = viewModel::saveAutoKeywordRule,
                             onDeleteAutoKeywordRule = viewModel::deleteAutoKeywordRule,
                             onTestAutoNotify = viewModel::testAutoNotify,

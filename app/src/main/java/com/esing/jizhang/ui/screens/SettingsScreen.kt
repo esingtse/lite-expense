@@ -105,6 +105,7 @@ import com.esing.jizhang.data.ApkInstaller
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.CsvCodec
 import com.esing.jizhang.data.ImportSummary
+import com.esing.jizhang.data.KEYWORD_SUPPORTED_CHANNELS
 import com.esing.jizhang.data.LedgerState
 import com.esing.jizhang.data.RecurringEngine
 import com.esing.jizhang.data.RecurringRule
@@ -121,6 +122,7 @@ import com.esing.jizhang.ui.components.ConfirmDialog
 import com.esing.jizhang.ui.components.EmojiPickerDialog
 import com.esing.jizhang.ui.components.HeroBackdrop
 import com.esing.jizhang.ui.components.PhoneBindingDialog
+import com.esing.jizhang.ui.components.SectionHeader
 import com.esing.jizhang.ui.components.SegmentedControl
 import com.esing.jizhang.ui.components.SoftCard
 import com.esing.jizhang.ui.theme.AllPalettes
@@ -146,6 +148,7 @@ fun SettingsScreen(
     autoChannels: Set<AutoChannel>,
     autoDefaultCategories: Map<TxType, String>,
     autoKeywordRules: List<AutoKeywordRule>,
+    autoKeywordChannels: Set<AutoChannel>,
     onThemeChange: (ThemeKey) -> Unit,
     onAddCategory: (name: String, emoji: String, type: TxType) -> Category?,
     onDeleteCategory: (categoryId: String) -> Unit,
@@ -166,7 +169,8 @@ fun SettingsScreen(
     onAutoBookkeepChange: (Boolean) -> Unit,
     onAutoChannelChange: (AutoChannel, Boolean) -> Unit,
     onAutoDefaultCategoryChange: (TxType, String) -> Unit,
-    onSaveAutoKeywordRule: (String?, String, String, String) -> Unit,
+    onAutoKeywordChannelChange: (AutoChannel, Boolean) -> Unit,
+    onSaveAutoKeywordRule: (String?, AutoChannel, String, String, String) -> Unit,
     onDeleteAutoKeywordRule: (String) -> Unit,
     onTestAutoNotify: () -> Unit,
     onResetAutoDedupe: () -> Unit,
@@ -551,337 +555,284 @@ fun SettingsScreen(
         }
 
         if (section == "auto") item(key = "auto") {
-            SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
-                if (autoEnabled) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "识别来源",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AutoChannel.entries.forEach { channel ->
-                            val enabled = channel in autoChannels
-                            AutoChannelChip(channel = channel, enabled = enabled) {
-                                if (channel == AutoChannel.BANK_SMS && !enabled && !hasSmsPermission) {
-                                    smsPermissionLauncher.launch(
-                                        arrayOf(Manifest.permission.RECEIVE_SMS)
-                                    )
-                                } else {
-                                    onAutoChannelChange(channel, !enabled)
+            if (autoEnabled) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    SoftCard {
+                        SectionHeader(title = "识别来源")
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AutoChannel.entries.forEach { channel ->
+                                val enabled = channel in autoChannels
+                                AutoChannelChip(channel = channel, enabled = enabled) {
+                                    if (channel == AutoChannel.BANK_SMS && !enabled && !hasSmsPermission) {
+                                        smsPermissionLauncher.launch(
+                                            arrayOf(Manifest.permission.RECEIVE_SMS)
+                                        )
+                                    } else {
+                                        onAutoChannelChange(channel, !enabled)
+                                    }
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "默认分类",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "设置后自动记账一律记入该分类，不设置则按商户关键词识别",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TxType.entries.forEach { type ->
-                            val category = state.categories.firstOrNull {
-                                it.id == autoDefaultCategories[type] && it.type == type
+                    SoftCard {
+                        SectionHeader(title = "默认分类")
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TxType.entries.forEach { type ->
+                                val category = state.categories.firstOrNull {
+                                    it.id == autoDefaultCategories[type] && it.type == type
+                                }
+                                AutoDefaultCategoryChip(
+                                    type = type,
+                                    category = category,
+                                    onClick = { defaultCategoryTarget = type }
+                                )
                             }
-                            AutoDefaultCategoryChip(
-                                type = type,
-                                category = category,
-                                onClick = { defaultCategoryTarget = type }
-                            )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "关键词记账",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.muted
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                "支付宝通知包含关键词时，按设定的分类和备注入账，优先于默认分类",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.muted
-                            )
-                        }
-                        TextButton(onClick = {
-                            editingKeywordRule = null
-                            showKeywordRuleDialog = true
-                        }) {
-                            Text(
-                                "添加",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.brand
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    if (autoKeywordRules.isEmpty()) {
+                    SoftCard {
+                        SectionHeader(
+                            title = "关键词记账",
+                            actionLabel = "添加",
+                            onAction = {
+                                editingKeywordRule = null
+                                showKeywordRuleDialog = true
+                            }
+                        )
+                        Spacer(Modifier.height(10.dp))
                         Text(
-                            "还没有关键词规则，例如「麦当劳」记入餐饮",
-                            style = MaterialTheme.typography.labelSmall,
+                            "生效的应用通知",
+                            style = MaterialTheme.typography.labelMedium,
                             color = palette.muted,
                             modifier = Modifier.padding(horizontal = 4.dp)
                         )
-                    } else {
-                        autoKeywordRules.forEach { rule ->
-                            KeywordRuleRow(
-                                rule = rule,
-                                category = state.categories.firstOrNull { it.id == rule.categoryId },
-                                onClick = {
-                                    editingKeywordRule = rule
-                                    showKeywordRuleDialog = true
-                                },
-                                onDelete = { onDeleteAutoKeywordRule(rule.id) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (hasNotificationAccess) {
-                        Text(
-                            "已获得通知使用权，支付成功通知会自动入账，可随时在明细里修改。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    } else {
-                        Row(
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFF4E5))
-                                .clickable {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            KEYWORD_SUPPORTED_CHANNELS.forEach { channel ->
+                                val enabled = channel in autoKeywordChannels
+                                AutoChannelChip(channel = channel, enabled = enabled) {
+                                    onAutoKeywordChannelChange(channel, !enabled)
+                                }
+                            }
+                        }
+                        if (autoKeywordRules.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            autoKeywordRules.forEach { rule ->
+                                KeywordRuleRow(
+                                    rule = rule,
+                                    category = state.categories.firstOrNull { it.id == rule.categoryId },
+                                    onClick = {
+                                        editingKeywordRule = rule
+                                        showKeywordRuleDialog = true
+                                    },
+                                    onDelete = { onDeleteAutoKeywordRule(rule.id) }
+                                )
+                            }
+                        }
+                    }
+                    SoftCard {
+                        if (!hasNotificationAccess) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFFF4E5))
+                                    .clickable {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
                                     }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "未开启通知使用权，点击去系统设置开启",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFB4690E),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                Icons.Filled.ChevronRight,
-                                contentDescription = null,
-                                tint = Color(0xFFB4690E),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    if (autoEnabled && hasNotificationAccess && !listenerConnected) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFF4E5))
-                                .clickable {
-                                    AutoBookkeepService.requestRebind(context)
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "通知监听未连接，可能漏记。点此在系统设置里关闭再打开通知使用权",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFB4690E),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                Icons.Filled.ChevronRight,
-                                contentDescription = null,
-                                tint = Color(0xFFB4690E),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    if (autoEnabled && !hasNotificationPermission) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFF4E5))
-                                .clickable {
-                                    notificationPermissionLauncher.launch(
-                                        Manifest.permission.POST_NOTIFICATIONS
-                                    )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "通知提醒未开启，自动记账成功时不会提醒，点击授予通知权限",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFB4690E),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                Icons.Filled.ChevronRight,
-                                contentDescription = null,
-                                tint = Color(0xFFB4690E),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    if (AutoChannel.BANK_SMS in autoChannels && !hasSmsPermission) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFF4E5))
-                                .clickable {
-                                    smsPermissionLauncher.launch(
-                                        arrayOf(Manifest.permission.RECEIVE_SMS)
-                                    )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "银行短信已开启，但未授予短信权限，点击授权",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFB4690E),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                Icons.Filled.ChevronRight,
-                                contentDescription = null,
-                                tint = Color(0xFFB4690E),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "银行短信只在本机解析金额和方向，不保存短信全文；账本仍会按你的同步设置备份。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.padding(start = 4.dp)) {
-                        TextButton(onClick = onTestAutoNotify) {
-                            Text(
-                                "测试自动记账",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.brand
-                            )
-                        }
-                        TextButton(onClick = onResetAutoDedupe) {
-                            Text(
-                                "重置去重记录",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.muted
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    if (hasBatteryExemption) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = palette.income,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "后台运行已允许，支付通知在后台也能正常入账",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.muted
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFF4E5))
-                                .clickable { showBackgroundHelp = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.BatteryAlert,
-                                contentDescription = null,
-                                tint = Color(0xFFB4690E),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    "后台运行未完全允许",
+                                    "未开启通知使用权，点击去系统设置开启",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFB4690E)
+                                    color = Color(0xFFB4690E),
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    "系统可能冻结轻记账，导致通知漏记，点击去设置",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFB4690E).copy(alpha = 0.82f)
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB4690E),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Icon(
-                                Icons.Filled.ChevronRight,
-                                contentDescription = null,
-                                tint = Color(0xFFB4690E),
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (hasNotificationAccess && !listenerConnected) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFFF4E5))
+                                    .clickable {
+                                        AutoBookkeepService.requestRebind(context)
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "通知监听未连接，可能漏记。点此在系统设置里关闭再打开通知使用权",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFB4690E),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB4690E),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (!hasNotificationPermission) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFFF4E5))
+                                    .clickable {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "通知提醒未开启，自动记账成功时不会提醒，点击授予通知权限",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFB4690E),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB4690E),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (AutoChannel.BANK_SMS in autoChannels && !hasSmsPermission) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFFF4E5))
+                                    .clickable {
+                                        smsPermissionLauncher.launch(
+                                            arrayOf(Manifest.permission.RECEIVE_SMS)
+                                        )
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "银行短信已开启，但未授予短信权限，点击授权",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFB4690E),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB4690E),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (!hasBatteryExemption) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFFF4E5))
+                                    .clickable { showBackgroundHelp = true }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.BatteryAlert,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB4690E),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "后台运行未完全允许，点击去设置",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFB4690E),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB4690E),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Row(modifier = Modifier.padding(start = 4.dp)) {
+                            TextButton(onClick = onTestAutoNotify) {
+                                Text(
+                                    "测试自动记账",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.brand
+                                )
+                            }
+                            TextButton(onClick = onResetAutoDedupe) {
+                                Text(
+                                    "重置去重记录",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.muted
+                                )
+                            }
                         }
                     }
-                } else {
+                }
+            } else {
+                SoftCard(modifier = Modifier.padding(horizontal = 18.dp)) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "打开后会自动识别支付通知，银行短信需要单独授权。",
@@ -1099,8 +1050,8 @@ fun SettingsScreen(
                 initial = editingKeywordRule,
                 categories = state.categories,
                 onDismiss = { showKeywordRuleDialog = false },
-                onConfirm = { keyword, categoryId, note ->
-                    onSaveAutoKeywordRule(editingKeywordRule?.id, keyword, categoryId, note)
+                onConfirm = { channel, keyword, categoryId, note ->
+                    onSaveAutoKeywordRule(editingKeywordRule?.id, channel, keyword, categoryId, note)
                     showKeywordRuleDialog = false
                 }
             )
@@ -1778,7 +1729,7 @@ private fun KeywordRuleRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 buildString {
-                    append("→ ${category?.name ?: "分类已删除"}")
+                    append("${rule.channel.shortLabel} → ${category?.name ?: "分类已删除"}")
                     if (rule.note.isNotBlank()) append(" · 备注「${rule.note}」")
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -1804,9 +1755,10 @@ private fun KeywordRuleDialog(
     initial: AutoKeywordRule?,
     categories: List<Category>,
     onDismiss: () -> Unit,
-    onConfirm: (keyword: String, categoryId: String, note: String) -> Unit
+    onConfirm: (channel: AutoChannel, keyword: String, categoryId: String, note: String) -> Unit
 ) {
     val palette = AppTheme.colors
+    var channel by remember { mutableStateOf(initial?.channel ?: AutoChannel.ALIPAY) }
     var keyword by remember { mutableStateOf(initial?.keyword.orEmpty()) }
     val initialCategory = categories.firstOrNull { it.id == initial?.categoryId }
     var type by remember { mutableStateOf(initialCategory?.type ?: TxType.EXPENSE) }
@@ -1822,6 +1774,25 @@ private fun KeywordRuleDialog(
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                Text(
+                    "通知渠道",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KEYWORD_SUPPORTED_CHANNELS.forEach { option ->
+                        AutoChannelChip(
+                            channel = option,
+                            enabled = option == channel,
+                            onClick = { channel = option }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keyword,
                     onValueChange = { keyword = it.take(30) },
@@ -1892,7 +1863,7 @@ private fun KeywordRuleDialog(
         confirmButton = {
             TextButton(
                 enabled = canSave,
-                onClick = { onConfirm(keyword, categoryId, note) }
+                onClick = { onConfirm(channel, keyword, categoryId, note) }
             ) {
                 Text("保存", color = if (canSave) palette.brand else palette.muted)
             }

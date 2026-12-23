@@ -1,5 +1,6 @@
 package com.esing.jizhang
 
+import com.esing.jizhang.data.AutoChannel
 import com.esing.jizhang.data.AutoKeywordRule
 import com.esing.jizhang.data.Category
 import com.esing.jizhang.data.RecordedHint
@@ -102,5 +103,24 @@ class AutoBookkeepDedupeTest {
         assertEquals(null, matchKeywordRule("支付宝 向超市付款 12元", rules, categories))
         assertEquals(null, matchKeywordRule("支付宝 向麦当劳付款 20元", rules, categories))
         assertEquals(null, matchKeywordRule("", listOf(AutoKeywordRule("kw-3", "麦当劳", "expense-food", "")), categories))
+    }
+
+    @Test
+    fun `关键词规则只匹配所属通知渠道`() {
+        val rules = listOf(
+            AutoKeywordRule("kw-cmb", "消费", "expense-food", "咖啡", AutoChannel.CMB),
+            AutoKeywordRule("kw-alipay", "消费", "expense-shopping", "购物", AutoChannel.ALIPAY)
+        )
+        val cmbText = "招商银行 信用卡通知：您尾号5756的招行信用卡消费35.00人民币。"
+        assertEquals("kw-cmb", matchKeywordRule(cmbText, rules, categories, AutoChannel.CMB)?.id)
+        assertEquals("kw-alipay", matchKeywordRule("支付宝 你在星巴克消费 35元", rules, categories, AutoChannel.ALIPAY)?.id)
+        // 支付宝规则不会命中招行通知，反之亦然
+        val onlyAlipay = listOf(AutoKeywordRule("kw-1", "消费", "expense-food", "午饭"))
+        assertEquals(null, matchKeywordRule(cmbText, onlyAlipay, categories, AutoChannel.CMB))
+    }
+
+    @Test
+    fun `旧规则未指定渠道时默认支付宝`() {
+        assertEquals(AutoChannel.ALIPAY, AutoKeywordRule("kw-1", "麦当劳", "expense-food", "午饭").channel)
     }
 }

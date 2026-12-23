@@ -40,6 +40,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _autoChannels = MutableStateFlow(AutoBookkeepPrefs.enabledChannels(application))
     private val _autoDefaults = MutableStateFlow(AutoBookkeepPrefs.defaultCategories(application))
     private val _autoKeywordRules = MutableStateFlow(AutoBookkeepPrefs.keywordRules(application))
+    private val _autoKeywordChannels = MutableStateFlow(AutoBookkeepPrefs.keywordChannels(application))
     private val _phone = MutableStateFlow(UserIdentity.get(application))
     private val syncMutex = Mutex()
     /** 前台心跳任务，App 进入后台时取消。 */
@@ -53,6 +54,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     val autoChannels: StateFlow<Set<AutoChannel>> = _autoChannels.asStateFlow()
     val autoDefaultCategories: StateFlow<Map<TxType, String>> = _autoDefaults.asStateFlow()
     val autoKeywordRules: StateFlow<List<AutoKeywordRule>> = _autoKeywordRules.asStateFlow()
+    val autoKeywordChannels: StateFlow<Set<AutoChannel>> = _autoKeywordChannels.asStateFlow()
     val phone: StateFlow<String?> = _phone.asStateFlow()
 
     init {
@@ -429,8 +431,25 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    /** 保存支付宝关键词规则；id 为 null 时新增，否则更新已有规则。 */
-    fun saveAutoKeywordRule(id: String?, keyword: String, categoryId: String, note: String) {
+    fun setAutoKeywordChannel(channel: AutoChannel, enabled: Boolean) {
+        if (channel !in KEYWORD_SUPPORTED_CHANNELS) return
+        val current = AutoBookkeepPrefs.keywordChannels(getApplication()).toMutableSet()
+        if (enabled) current += channel else current -= channel
+        AutoBookkeepPrefs.setKeywordChannels(getApplication(), current)
+        _autoKeywordChannels.value = AutoBookkeepPrefs.keywordChannels(getApplication())
+        _messages.tryEmit(
+            if (enabled) "已开启「${channel.label}」关键词记账" else "已关闭「${channel.label}」关键词记账"
+        )
+    }
+
+    /** 保存关键词规则；id 为 null 时新增，否则更新已有规则。 */
+    fun saveAutoKeywordRule(
+        id: String?,
+        channel: AutoChannel,
+        keyword: String,
+        categoryId: String,
+        note: String
+    ) {
         val trimmedKeyword = keyword.trim()
         if (trimmedKeyword.isBlank()) {
             _messages.tryEmit("关键词不能为空")
@@ -441,12 +460,14 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             _messages.tryEmit("请选择分类")
             return
         }
+        val effectiveChannel = channel.takeIf { it in KEYWORD_SUPPORTED_CHANNELS } ?: AutoChannel.ALIPAY
         val current = AutoBookkeepPrefs.keywordRules(getApplication())
         val rule = AutoKeywordRule(
             id = id ?: ("kw-" + UUID.randomUUID().toString().take(8)),
             keyword = trimmedKeyword.take(30),
             categoryId = categoryId,
-            note = note.trim().take(30)
+            note = note.trim().take(30),
+            channel = effectiveChannel
         )
         val updated = if (current.any { it.id == rule.id }) {
             current.map { if (it.id == rule.id) rule else it }
